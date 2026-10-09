@@ -38,9 +38,14 @@ class VoterAgent(mesa.Agent):
         (``municipio // municipios_por_estado``, sem sorteio).
     candidato_preferido : int
         Candidato em que o agente vota na ausência de qualquer influência do
-        incentivo (voto de base), sorteado uma única vez na criação —
-        categórica uniforme sobre ``range(n_candidatos)``, suposição v0 (sem
-        preferência ideológica/demográfica). Só é consultado quando
+        incentivo (voto de base), sorteado uma única vez na criação. A
+        distribuição de amostragem é configurável pelo modelo: categórica
+        uniforme sobre ``range(n_candidatos)`` por padrão (suposição v0, sem
+        preferência ideológica/demográfica), ou categórica com pesos de
+        popularidade quando ``ElectionModel`` recebe
+        ``pesos_popularidade`` (mecanismo do confundidor (a), ver CLAUDE.md)
+        — em ambos os casos, o atributo do agente em si continua um ``int``
+        sorteado uma única vez. Só é consultado quando
         ``model.n_candidatos > 1``; com ``n_candidatos == 1`` o voto de base
         nunca entra no cálculo do resultado (ver ``ElectionModel._voto_e_candidato_alvo``).
 

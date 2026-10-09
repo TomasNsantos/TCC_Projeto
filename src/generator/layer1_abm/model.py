@@ -35,6 +35,7 @@ para Fonte B, contrariando essa premissa do modelo do adversário.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 
 import mesa
 import numpy as np
@@ -171,6 +172,18 @@ class ElectionModel(mesa.Model):
         ver CLAUDE.md. Eixo de heterogeneidade distinto de ``prop_racional``
         (rege a adesão) e de ``rho`` (rege o timing do desembolso) — os três
         não devem ser conflados.
+    pesos_popularidade : Sequence[float] | None
+        Pesos de popularidade de base por candidato, em ``[0, 1]`` somando
+        ``1.0``, tamanho ``n_candidatos`` — usados para sortear
+        ``VoterAgent.candidato_preferido`` via ``rng.choice(..., p=pesos)``
+        em vez do sorteio uniforme (``rng.integers``). Mecanismo do
+        confundidor (a) (heterogeneidade de apoio orgânico entre
+        candidatos) documentado em CLAUDE.md. Default ``None`` é
+        retrocompatibilidade estrita: preserva a chamada
+        ``rng.integers(0, n_candidatos, size=n_agentes)`` byte-a-byte, na
+        mesma posição do stream de números aleatórios — ``rng.choice`` com
+        pesos uniformes NÃO é equivalente em stream a ``rng.integers``,
+        por isso o ramo ``None`` não é unificado com o ramo de pesos.
     seed : int | None
         Semente para reprodutibilidade.
     """
@@ -200,6 +213,7 @@ class ElectionModel(mesa.Model):
         beta: int = 1,
         pi: float = 0.0,
         prob_conformidade: float = 1.0,
+        pesos_popularidade: Sequence[float] | None = None,
         seed: int | None = None,
     ) -> None:
         if not 0.0 <= rho <= 1.0:
@@ -218,6 +232,17 @@ class ElectionModel(mesa.Model):
             raise ValueError(f"granularidade deve ser um de {_GRANULARIDADES_VALIDAS}.")
         if granularidade != "pool" and unidade_alvo is None:
             raise ValueError("unidade_alvo é obrigatório quando granularidade != 'pool'.")
+        if pesos_popularidade is not None:
+            pesos_arr = np.asarray(pesos_popularidade, dtype=float)
+            if pesos_arr.shape != (n_candidatos,):
+                raise ValueError(
+                    f"pesos_popularidade deve ter tamanho n_candidatos={n_candidatos}, "
+                    f"recebido shape {pesos_arr.shape}."
+                )
+            if not np.all(np.isfinite(pesos_arr)) or np.any(pesos_arr < 0):
+                raise ValueError("pesos_popularidade deve conter só valores finitos e não-negativos.")
+            if not np.isclose(pesos_arr.sum(), 1.0, atol=1e-6):
+                raise ValueError(f"pesos_popularidade deve somar 1.0 (±1e-6), soma={pesos_arr.sum()!r}.")
 
         super().__init__(rng=seed)
         self.n_agentes = n_agentes
@@ -256,7 +281,10 @@ class ElectionModel(mesa.Model):
         secoes = self.rng.integers(0, n_secoes, size=n_agentes)
         municipios = secoes // self.secoes_por_municipio
         estados = municipios // self.municipios_por_estado
-        candidatos_preferidos = self.rng.integers(0, n_candidatos, size=n_agentes)
+        if pesos_popularidade is None:
+            candidatos_preferidos = self.rng.integers(0, n_candidatos, size=n_agentes)
+        else:
+            candidatos_preferidos = self.rng.choice(n_candidatos, size=n_agentes, p=pesos_arr)
 
         VoterAgent.create_agents(
             self,

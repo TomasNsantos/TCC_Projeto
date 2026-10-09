@@ -87,6 +87,32 @@ idêntico ao de antes desta tarefa, sem regressão. A classe positiva (Fase
 `aplicar_batching`, `layer2_copula.gerar_fonte_b`) não é afetada em
 nenhum caso — usa `params["delta_t"]` diretamente, sem alteração."""
 
+ALPHA_POPULARIDADE_V4: float = 1.0
+"""Concentração (α) da Dirichlet(α·1_n) usada para sortear
+`ElectionModel.pesos_popularidade` por janela — mecanismo do confundidor
+(a) (heterogeneidade de apoio orgânico entre candidatos, ver CLAUDE.md).
+α=1 (simétrico) é o valor de desenvolvimento desta tarefa, não uma
+calibração formal — mesma categoria de pendência de `K_RESULTADO_ALVO`/
+`tau_kendall`/`taxa_fonte_a`.
+
+Referências citadas para justificar a ordem de grandeza (a conferir no
+texto primário — não verificadas linha a linha nesta tarefa). Três
+papéis distintos, não uma cadeia de adaptação de um autor sobre o
+outro: Berg (1985) fundamenta a família Dirichlet via urna de Pólya —
+adaptada aqui de perfis ordenados para o caso de escolha única (não
+eleição com múltiplos assentos); não é uma afirmação de que α=1
+corresponde a independência de alternativas irrelevantes (IAC). Stoetzer
+et al. (2019) usa regressão Dirichlet para shares de voto. Laakso &
+Taagepera (1979) entra só como índice para INTERPRETAR α, não como fonte
+do valor de α em si — com n=5 candidatos e α=1, o número efetivo de
+candidatos (ENC) esperado é ≈3,2, cálculo próprio (simulação do índice
+sobre Dirichlet(1,...,1), n=5), não um valor reportado por Laakso &
+Taagepera. Limitação conhecida da Dirichlet simétrica: impõe covariância
+rígida entre as coordenadas (Cov(p_i, p_j) < 0 para todo par, com
+magnitude fixada por α e n) — não modela padrões de popularidade
+correlacionados por outros fatores (região, bloco ideológico); fora de
+escopo desta tarefa."""
+
 _N_SECOES_DEFAULT: int = 5
 """Default de ``ParametrosPopulacionaisStub.n_secoes`` — extraído como
 constante de módulo (não só um literal no default do campo) porque também
@@ -227,7 +253,18 @@ class ParametrosPopulacionaisStub:
     ValueError
         Se ``eleitores_por_secao is not None`` e ``n_secoes !=
         _N_SECOES_DEFAULT`` (os dois campos setados de forma ambígua —
-        ver `eleitores_por_secao` acima).
+        ver `eleitores_por_secao` acima), ou se ``alpha_popularidade`` não
+        for ``None``/finito/positivo (ver `alpha_popularidade` abaixo).
+
+    alpha_popularidade : float | None
+        Concentração (α) da Dirichlet(α·1_n) usada para sortear
+        ``ElectionModel.pesos_popularidade`` por janela/cenário — mecanismo
+        do confundidor (a) (ver CLAUDE.md e ``config.ALPHA_POPULARIDADE_V4``).
+        ``None`` (default) é retrocompatibilidade estrita: nenhuma
+        Dirichlet é sorteada, e ``ElectionModel`` recebe
+        ``pesos_popularidade=None`` — comportamento idêntico ao de antes
+        deste campo existir. Mesmo princípio de retrocompatibilidade v0 já
+        usado por ``candidato_alvo``/``pi``/``beta``.
     """
 
     n_agentes: int = 500
@@ -238,6 +275,7 @@ class ParametrosPopulacionaisStub:
     candidato_alvo: int | None = 0
     prob_conformidade: float = 1.0
     eleitores_por_secao: int | None = None
+    alpha_popularidade: float | None = None
 
     def __post_init__(self) -> None:
         if self.eleitores_por_secao is not None:
@@ -251,6 +289,12 @@ class ParametrosPopulacionaisStub:
                     "diretamente."
                 )
             self.n_secoes = math.ceil(self.n_agentes / self.eleitores_por_secao)
+        if self.alpha_popularidade is not None and not (
+            math.isfinite(self.alpha_popularidade) and self.alpha_popularidade > 0
+        ):
+            raise ValueError(
+                f"alpha_popularidade deve ser > 0 e finito, recebido {self.alpha_popularidade!r}."
+            )
 
 
 @dataclass

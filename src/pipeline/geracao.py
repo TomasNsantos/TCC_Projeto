@@ -220,6 +220,39 @@ def gerar_par_de_classes_real(
     empiricamente em teste (`tests/fixtures/candidato_alvo_retrocompat/`),
     não só argumentado.
 
+    **Sexta fonte de aleatoriedade: popularidade diferencial entre
+    candidatos (confundidor (a), ver CLAUDE.md) quando
+    `populacionais.alpha_popularidade is not None`.** Mesmo padrão de
+    `seed_candidato_alvo`: `seed_popularidade = seed_modelo.spawn(1)[0]`,
+    derivada ANTES da construção do `ElectionModel` (pesos precisam
+    existir para passar `pesos_popularidade=...` ao construtor), como
+    filho DISTINTO de `seed_candidato_alvo` — nunca a mesma seed nem
+    derivada dela, para preservar a independência entre o sorteio do
+    candidato-alvo e o sorteio de popularidade (D3). `pesos_popularidade
+    = np.random.default_rng(seed_popularidade).dirichlet([alpha]*n_candidatos)`.
+    Quando `alpha_popularidade is None` (default), nenhuma seed nova é
+    derivada e `ElectionModel` recebe `pesos_popularidade=None` —
+    comportamento idêntico ao de antes desta funcionalidade.
+
+    **Efeito colateral adicional no `spawn_key`, só no caminho
+    `alpha_popularidade is not None`:** `seed_popularidade` entra na
+    sequência de `.spawn()` IMEDIATAMENTE depois de `seed_candidato_alvo`
+    (se este também estiver ativo) e ANTES de `seed_pi_positiva`/
+    `seed_fonte_a_negativa`/`seed_pi_negativa`, empurrando essas últimas
+    em mais uma posição — mesmo tipo de efeito já documentado para
+    `candidato_alvo=None` acima, igualmente aceitável aqui (caminho novo,
+    sem produção prévia) e igualmente ausente no caminho `None` (nenhum
+    spawn novo, valores byte-a-byte preservados).
+
+    `popularidade_alvo` (= `pesos_popularidade[candidato_alvo]` quando
+    há Dirichlet, ou `1/n_candidatos` — o valor implícito exato do
+    sorteio uniforme — quando não há) é acumulada num dict por classe,
+    indexado por `window_id`, por FORA das tuplas `JanelaPositiva`/
+    `JanelaNegativa` (que permanecem com 4 elementos, sem nenhuma mudança
+    de shape) — os dois dicts são passados para `escrever_run_hdf5`
+    como parâmetros adicionais, default `None` nas chamadas que não os
+    fornecem.
+
     Falhas são capturadas por janela individual, não abortam o lote — só
     propaga (`RuntimeError`) se TODAS as janelas de uma classe falharem
     (sinal de erro sistemático, não pontual).
@@ -272,6 +305,7 @@ def gerar_par_de_classes_real(
     seeds_negativas = derivar_seeds(seed, n_janelas, "negativa")
 
     janelas_positivas: list[JanelaPositiva] = []
+    popularidade_alvo_positivas: dict[int, float] = {}
     falhas_positivas = 0
     ultimo_erro_positiva: Exception | None = None
     for window_id, (seed_modelo, seed_fonte_b) in enumerate(seeds_positivas):
@@ -281,6 +315,14 @@ def gerar_par_de_classes_real(
                 candidato_alvo = int(np.random.default_rng(seed_candidato_alvo).integers(0, populacionais.n_candidatos))
             else:
                 candidato_alvo = populacionais.candidato_alvo
+
+            if populacionais.alpha_popularidade is not None:
+                seed_popularidade = seed_modelo.spawn(1)[0]
+                pesos_popularidade = np.random.default_rng(seed_popularidade).dirichlet(
+                    [populacionais.alpha_popularidade] * populacionais.n_candidatos
+                )
+            else:
+                pesos_popularidade = None
 
             modelo = ElectionModel(
                 n_agentes=populacionais.n_agentes,
@@ -298,6 +340,7 @@ def gerar_par_de_classes_real(
                 pi=params["pi"],
                 granularidade=granularidade,
                 unidade_alvo=unidade_alvo,
+                pesos_popularidade=pesos_popularidade,
                 seed=seed_modelo,
             )
             seed_pi_positiva = seed_modelo.spawn(1)[0]
@@ -308,6 +351,11 @@ def gerar_par_de_classes_real(
                 random_state_pi=seed_pi_positiva,
             )
             janelas_positivas.append((window_id, cenario, seed_modelo, seed_fonte_b))
+            popularidade_alvo_positivas[window_id] = (
+                float(pesos_popularidade[candidato_alvo])
+                if pesos_popularidade is not None
+                else 1.0 / populacionais.n_candidatos
+            )
         except Exception as erro:  # noqa: BLE001 - falha por janela nao aborta o lote
             falhas_positivas += 1
             ultimo_erro_positiva = erro
@@ -319,6 +367,7 @@ def gerar_par_de_classes_real(
         )
 
     janelas_negativas: list[JanelaNegativa] = []
+    popularidade_alvo_negativas: dict[int, float] = {}
     falhas_negativas = 0
     ultimo_erro_negativa: Exception | None = None
     for window_id, (seed_modelo, seed_fonte_b) in enumerate(seeds_negativas):
@@ -328,6 +377,14 @@ def gerar_par_de_classes_real(
                 candidato_alvo = int(np.random.default_rng(seed_candidato_alvo).integers(0, populacionais.n_candidatos))
             else:
                 candidato_alvo = populacionais.candidato_alvo
+
+            if populacionais.alpha_popularidade is not None:
+                seed_popularidade = seed_modelo.spawn(1)[0]
+                pesos_popularidade = np.random.default_rng(seed_popularidade).dirichlet(
+                    [populacionais.alpha_popularidade] * populacionais.n_candidatos
+                )
+            else:
+                pesos_popularidade = None
 
             modelo = ElectionModel(
                 n_agentes=populacionais.n_agentes,
@@ -345,6 +402,7 @@ def gerar_par_de_classes_real(
                 pi=params["pi"],
                 granularidade=granularidade,
                 unidade_alvo=unidade_alvo,
+                pesos_popularidade=pesos_popularidade,
                 seed=seed_modelo,
             )
             seed_fonte_a_negativa = seed_modelo.spawn(1)[0]
@@ -360,6 +418,11 @@ def gerar_par_de_classes_real(
                 random_state_pi=seed_pi_negativa,
             )
             janelas_negativas.append((window_id, cenario, seed_modelo, seed_fonte_b))
+            popularidade_alvo_negativas[window_id] = (
+                float(pesos_popularidade[candidato_alvo])
+                if pesos_popularidade is not None
+                else 1.0 / populacionais.n_candidatos
+            )
         except Exception as erro:  # noqa: BLE001 - falha por janela nao aborta o lote
             falhas_negativas += 1
             ultimo_erro_negativa = erro
@@ -374,7 +437,13 @@ def gerar_par_de_classes_real(
     diretorio_output.mkdir(parents=True, exist_ok=True)
     caminho_output = diretorio_output / f"{run_id(eixos_grade, seed)}.h5"
 
-    escrever_run_hdf5(caminho_output, janelas_positivas, janelas_negativas)
+    escrever_run_hdf5(
+        caminho_output,
+        janelas_positivas,
+        janelas_negativas,
+        popularidade_alvo_positivas=popularidade_alvo_positivas,
+        popularidade_alvo_negativas=popularidade_alvo_negativas,
+    )
 
     n_contrato_nao_ativado = sum(1 for _, cenario, _, _ in janelas_positivas if not cenario.contrato_ativado)
 

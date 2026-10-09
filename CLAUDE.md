@@ -52,7 +52,11 @@ via Mesa), Camada 2 (estrutura de dependência via cópula Clayton, biblioteca
 - **Escolha de candidato (v0):** `VoterAgent.candidato_preferido` (voto de
   base, sorteado uma vez na criação, categórica uniforme sobre
   `range(n_candidatos)` — sem preferência ideológica/demográfica, fora de
-  escopo) só é consultado quando `ElectionModel.n_candidatos > 1`; com o
+  escopo) — **a distribuição uniforme deste sorteio deixou de ser a única
+  opção: ver "Popularidade diferencial entre candidatos via Dirichlet
+  (confundidor (a), v4)" mais abaixo neste arquivo para o mecanismo que
+  torna essa distribuição configurável.** Só é consultado quando
+  `ElectionModel.n_candidatos > 1`; com o
   default `n_candidatos=1` o voto de base nunca entra no cálculo do
   resultado (`ElectionModel._voto_e_candidato_alvo`), reproduzindo
   exatamente o comportamento anterior a esta funcionalidade — retrocompatibilidade
@@ -1570,6 +1574,200 @@ que a Camada 3 (coordenação) está funcionando bem.
   **Prazos (registrados para referência, não decisão desta etapa):**
   abstract IEEE em 10/11, TCC entregue à banca em 15/11, paper IEEE em
   17/11 (mesmo texto do TCC), defesa até 30/11.
+
+- **Popularidade diferencial entre candidatos via Dirichlet (confundidor
+  (a), v4) — mecanismo implementado, condicionado a V1/V2 e fundamentação
+  na literatura; aceito por um dos orientadores, sem consenso formal dos
+  dois.** Endereça o
+  item 2 da lista `[SÓ ORIENTADOR]` de `docs/pendencias_fechadas_dia9_semana9-10.md`:
+  o voto de base uniforme entre candidatos (`model.py:259`,
+  `rng.integers(0, n_candidatos, ...)`) tornava `fonte_c_media` na classe
+  negativa quase constante (~0,28 ± 0,0005 entre seeds), um proxy
+  quase-determinístico de "houve CSC ativo" — diagnosticado no Dia 6,
+  ver entrada "M2 — XGBoost+SHAP" acima.
+
+  **Mecanismo (D1-D6, decisões fechadas com o usuário, não reabertas):**
+  cada janela sorteia `p ~ Dirichlet(α·1_n)` (α=`ALPHA_POPULARIDADE_V4=1.0`
+  em `config.py`, campo `ParametrosPopulacionaisStub.alpha_popularidade`,
+  default `None`) e `VoterAgent.candidato_preferido` passa a ser sorteado
+  via `rng.choice(n_candidatos, p=pesos)` em vez de `rng.integers`
+  uniforme — `ElectionModel` recebe o novo parâmetro `pesos_popularidade`
+  (`None` por default, retrocompatibilidade estrita: o ramo `None`
+  preserva `rng.integers(...)` byte-a-byte, na mesma posição do stream;
+  `rng.choice` com pesos uniformes NÃO é equivalente em stream, por isso
+  os dois ramos não foram unificados). Sorteio por JANELA, nas duas
+  classes, independente entre elas (mesmo padrão de `candidato_alvo=None`
+  em `geracao.py`) — seed de popularidade é filha de `seed_modelo`,
+  DISTINTA e derivada separadamente da seed de `candidato_alvo` (D3):
+  os dois sorteios nunca compartilham entropia.
+
+  **`popularidade_alvo` (= `pesos_popularidade[candidato_alvo]`, ou
+  `1/n_candidatos` no caminho `None` — valor implícito exato do sorteio
+  uniforme) é gravada em `metadados_janela` (`storage.py`) e exposta como
+  metadado em `loader.COLUNAS_METADADO_JANELA` e
+  `features_agregadas._COLUNAS_METADADO_JANELA_AGREGADA` — NUNCA entra no
+  vetor de features do M2** (D5): `montar_vetor_features_agregadas`
+  exclui todo nome presente na segunda constante de `colunas_features`,
+  mesma lógica que já exclui `contrato_ativado`/`pi`/`delta_t`. Propagada
+  via dois dicts novos (`popularidade_alvo_positivas`/`_negativas`,
+  chave=`window_id`), parâmetros adicionais de `escrever_run_hdf5` com
+  default `None` — decisão de design: NÃO estender as tuplas
+  `JanelaPositiva`/`JanelaNegativa` de 4 para 5 elementos, porque múltiplos
+  consumidores (`geracao.py`, `storage._linhas_fonte_a/b/c`, testes em
+  `test_pipeline_storage.py`/`test_pipeline_loader.py`) desempacotam essas
+  tuplas com exatamente 4 elementos, literalmente — estender quebraria
+  todos eles.
+
+  **Efeito nos `spawn_keys` de seeds já existentes — mesmo tipo de efeito
+  colateral já documentado para `candidato_alvo=None`, só no caminho
+  `alpha_popularidade is not None`:** `seed_popularidade` entra na
+  sequência de `.spawn()` sobre `seed_modelo` logo depois de
+  `seed_candidato_alvo` (se ativo) e antes de `seed_pi_positiva`/
+  `seed_fonte_a_negativa`/`seed_pi_negativa`, empurrando essas últimas em
+  mais uma posição — muda os valores numéricos dessas seeds, mas só nesse
+  caminho novo (sem produção prévia nele). No caminho `None`, nenhum
+  spawn novo ocorre — valores preservados, verificado em teste de
+  retrocompatibilidade (fixture `metadados_janela.pkl` regenerada só
+  com a coluna nova, as outras 6 colunas idênticas, valor a valor
+  (`assert_frame_equal`, com a mesma tolerância default documentada no
+  V1 abaixo), ao código anterior).
+
+  **`run_id` (`config.py`) não inclui parâmetros populacionais** —
+  `alpha_popularidade` não entra no nome do arquivo gerado; uma rodada de
+  produção v4 (quando/se decidida) precisa de diretório de saída novo,
+  não pode sobrescrever o v3 no mesmo diretório.
+
+  **Achado de implementação, não previsto no plano original — retrocompatibilidade
+  de leitura, não só de escrita.** `loader._metadados_com_grupo` lia
+  `metadados_janela` direto via `pd.read_hdf`, sem checar a presença da
+  coluna nova — arquivos `.h5` reais já em disco (`output/dataset_producao_v3/`,
+  gerados ANTES desta tarefa) não têm `popularidade_alvo`, e
+  `features_agregadas.montar_vetor_features_agregadas` levantava
+  `KeyError` ao tentar selecioná-la via `_COLUNAS_METADADO_JANELA_AGREGADA`
+  — pego pela suíte de testes de integração que lê o v3 real
+  (`test_pipeline_features_agregadas.py`), não previsto na análise do
+  plano (que só considerou escrita nova vs. leitura de HDF5 novos).
+  Corrigido em `_metadados_com_grupo`: se `"popularidade_alvo" not in
+  md.columns`, preenche com `NaN` — mesmo princípio de ausência=NaN já
+  usado em toda a entrada acima, agora também no caminho de LEITURA de
+  arquivos antigos, não só de escrita de arquivos novos.
+
+  **Literatura citada para a ordem de grandeza de α (a conferir no texto
+  primário — citações não verificadas linha a linha nesta tarefa, três
+  papéis distintos, não uma cadeia de adaptação de um autor sobre o
+  outro):**
+  - Berg (1985, *Public Choice* 47(2):377–387, doi:10.1007/BF00127533):
+    urna de Pólya com parâmetro de homogeneidade, que leva a uma família
+    Dirichlet — aqui adaptada para escolha única (não ordenada).
+  - Stoetzer et al. (2019, *Political Analysis* 27:255–262,
+    doi:10.1017/pan.2018.49): regressão Dirichlet para fatias de voto.
+  - Laakso & Taagepera (1979, *Comparative Political Studies* 12(1)):
+    índice de número efetivo de partidos — usado aqui só para
+    INTERPRETAR α, não como fonte do valor de α em si; ENC≈3,2 é cálculo
+    próprio (simulação do índice sobre Dirichlet(1,...,1), n=5), não um
+    valor reportado por Laakso & Taagepera. Berg (1985) NÃO adapta
+    Laakso & Taagepera (1979) — são dois papéis independentes, citados
+    aqui por motivos diferentes (Berg para justificar a família
+    Dirichlet, Laakso & Taagepera só para dar sentido interpretativo ao
+    α escolhido).
+
+  Limitação conhecida: a Dirichlet simétrica impõe covariância rígida
+  entre coordenadas (Cov(p_i,p_j)<0 para todo par, magnitude fixada por
+  α e n) — não modela popularidade correlacionada por região/bloco
+  ideológico; fora de escopo.
+
+  **Registro prévio da expectativa (fixado ANTES de rodar V2, verbatim do
+  autor — não editado depois do resultado real):**
+
+  > Simulação analítica aproximada (Fonte C ≈ q+(1−q)·p_alvo, adesão
+  > calibrada pelas médias do v3, ruído 0,02), feita antes do v4: AUC só
+  > com Fonte C para α=1 ≈ 0,71 (r=0,5), 0,97 (r=1,0), 1,00 (r=1,5).
+  > Expectativa: a correção (a) reduz a separabilidade de C3 só em
+  > recompensa=0,5; em r≥1,0, C3 continua forte porque o efeito do CSC em
+  > Fonte C (~+0,36) supera qualquer heterogeneidade plausível de
+  > popularidade. Se isso se confirmar, é um achado sobre a magnitude de
+  > λ/recompensa, não um bug, e não justifica alterar α.
+
+  **Critério de confirmação (fixado ANTES de rodar V2 — vale só para a
+  AUC negativa vs. TODAS as positivas, ativa+inativa, a comparação que a
+  simulação analítica prévia modelou; AUC negativa vs. só
+  `positiva_ativa` é reportada separadamente, a título descritivo, SEM
+  critério de aprovação/reprovação associado):**
+
+  > AUC(r=0,5) em [0,60; 0,85]; AUC(r=1,0) >= 0,90; AUC(r=1,5) >= 0,95
+  > (n=200/classe, erro padrão ~0,03).
+
+  **Resultados reais de V1 e V2 (rodados em diretórios temporários fora
+  do repositório, não commitados):**
+
+  **V1 (não-regressão, combinação π=0,5/recompensa=1,0/ρ=0,5/seed=1/
+  Δt=0,0, arquivo completo, 1000 janelas/classe) — PASSOU.** As 6
+  tabelas (`fonte_a`, `fonte_b`, `fonte_c_secao`, `fonte_c_municipio`,
+  `fonte_c_estado`, e as colunas antigas de `metadados_janela`) geradas
+  pelo código novo com `alpha_popularidade=None` são idênticas, valor a
+  valor, ao arquivo real em `output/dataset_producao_v3/`. Comparação
+  via `pd.testing.assert_frame_equal(df_novo, df_real, check_like=False)`
+  — `check_exact` NÃO foi passado explicitamente no script de scratch,
+  então usa o default do pandas instalado (2.3.3): `check_exact=False`
+  para colunas float (`rtol=1e-5`, `atol=1e-8`), exceto colunas de
+  dtype inteiro, que usam comparação exata automaticamente desde pandas
+  2.2.0. `popularidade_alvo` (coluna nova) é constante em `1/5=0,2` em
+  toda linha, como esperado no caminho retrocompatível.
+
+  **V2 (medição-piloto, π=0,5/Δt=0,0/ρ=0,5/seed=1, 200 janelas/classe,
+  3 níveis de recompensa, `alpha_popularidade ∈ {None, 1.0}`):**
+
+  | recompensa | α | taxa_ativação | positiva_inativa | AUC(neg vs todas) | AUC(neg vs ativa) |
+  |---|---|---|---|---|---|
+  | 0,5 | None | 11,5% | 177/200 | 0,9987 | 1,0000 |
+  | 1,0 | None | 100% | 0/200 | 1,0000 | 1,0000 |
+  | 1,5 | None | 100% | 0/200 | 1,0000 | 1,0000 |
+  | 0,5 | 1,0 | **36,5%** | 127/200 | **0,7033** | 0,8716 |
+  | 1,0 | 1,0 | 100% | 0/200 | **0,9619** | 0,9619 |
+  | 1,5 | 1,0 | 100% | 0/200 | **0,9929** | 0,9929 |
+
+  **Escopo e limitações do V2:** uma única configuração (π=0,5, Δt=0,0,
+  ρ=0,5), uma seed, n=200 janelas/classe, e apenas a AUC de Fonte C
+  (`fonte_c_media`) — não substitui o M1/M2 completo sobre o v4.
+
+  **Critério de confirmação (negativa vs. todas as positivas) —
+  CONFIRMADO nos 3 níveis:** AUC(r=0,5)=0,7033 ∈ [0,60;0,85] ✓;
+  AUC(r=1,0)=0,9619 ≥ 0,90 ✓; AUC(r=1,5)=0,9929 ≥ 0,95 ✓. Bate também
+  com a ordem de grandeza do registro prévio (simulação analítica
+  prévia: 0,71/0,97/1,00) — diferenças de poucos pontos percentuais,
+  consistentes com `n=200/classe` e o erro padrão ~0,03 já antecipado.
+
+  **Previsão secundária (fixada na etapa de planejamento, antes de
+  rodar V2, e transcrita aqui):** "Ativação em r=0,5 sobe de ~10% (v3)
+  para ~30–38% (A≈0,216: ativa se p_alvo ≥ ~0,235, P=0,765^4≈34% para
+  Beta(1,4)); em r=1,0 e r=1,5 permanece ~100% (fração mínima ≈ 0,55 >
+  0,40 mesmo com p_alvo=0); positiva_inativa concentrada em r=0,5.
+  positiva_inativa em r=1,0 seria achado inesperado."
+
+  **Previsão secundária (taxa de ativação) — resultado.** Medido:
+  11,5%→36,5% em recompensa=0,5, consistente com a previsão (n=200 ⇒
+  erro padrão da taxa de ativação ≈ 3,4 pontos percentuais). Em
+  recompensa=1,0 e 1,5, ativação permaneceu 100% nos dois caminhos
+  (`None` e α=1), e `positiva_inativa=0` em ambos — **não** ocorreu o
+  achado que seria inesperado (`positiva_inativa` aparecer fora de
+  recompensa=0,5). `positiva_inativa` ficou concentrada inteiramente em
+  recompensa=0,5 (177/200 em `None`, 127/200 em α=1), como previsto.
+
+  **Leitura conjunta:** a correção (a) reduz a separabilidade de C3 de
+  forma grande em recompensa=0,5 (AUC negativa-vs-todas de 0,9987 para
+  0,7033) e de forma pequena, mas mensurável, em r≥1,0 (1,0000→0,9619
+  em r=1,0; 1,0000→0,9929 em r=1,5). Em r≥1,0, C3 continua alta
+  (0,96–0,99): isso é compatível com o registro prévio ("continua
+  forte") e implica pouco espaço para C7 superar C3 nesses níveis — a
+  examinar no M2 completo do v4, sem ajustar α ou K por causa disso.
+
+  Mecanismo implementado e testado (T1-T10, ver
+  `tests/test_layer1_abm.py`/`test_pipeline_config.py`/
+  `test_pipeline_geracao.py`) — **status: mecanismo aceito por um dos
+  orientadores, condicionado a fundamentação na literatura; sem
+  consenso formal dos dois** (mesma linguagem de pendência já usada
+  para `tau_kendall`/π/`K_RESULTADO_ALVO`
+  neste arquivo).
 
 ## Estilo
 - Código Python com type hints

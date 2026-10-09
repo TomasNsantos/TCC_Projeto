@@ -86,6 +86,7 @@ _DTYPES_METADADOS = {
     "contrato_ativado": float,
     "seed_modelo": object,
     "seed_fonte_b": object,
+    "popularidade_alvo": float,
 }
 
 
@@ -135,7 +136,12 @@ def _linhas_fonte_c(janelas: list, classe: str, n_janelas: int, atributo: str) -
     return pd.DataFrame(linhas, columns=list(_DTYPES_FONTE_C)).astype(_DTYPES_FONTE_C)
 
 
-def _linhas_metadados(janelas: list, classe: str, n_janelas: int) -> pd.DataFrame:
+def _linhas_metadados(
+    janelas: list,
+    classe: str,
+    n_janelas: int,
+    popularidade_alvo: dict[int, float] | None = None,
+) -> pd.DataFrame:
     linhas = []
     for window_id, cenario, seed_modelo, seed_fonte_b in janelas:
         contrato_ativado = getattr(cenario, "contrato_ativado", None)
@@ -151,6 +157,11 @@ def _linhas_metadados(janelas: list, classe: str, n_janelas: int) -> pd.DataFram
                 "contrato_ativado": float(contrato_ativado) if contrato_ativado is not None else float("nan"),
                 "seed_modelo": repr(seed_modelo),
                 "seed_fonte_b": repr(seed_fonte_b),
+                "popularidade_alvo": (
+                    popularidade_alvo.get(window_id, float("nan"))
+                    if popularidade_alvo is not None
+                    else float("nan")
+                ),
             }
         )
     if not linhas:
@@ -162,6 +173,8 @@ def escrever_run_hdf5(
     caminho: Path,
     janelas_positivas: list[JanelaPositiva],
     janelas_negativas: list[JanelaNegativa],
+    popularidade_alvo_positivas: dict[int, float] | None = None,
+    popularidade_alvo_negativas: dict[int, float] | None = None,
 ) -> None:
     r"""Grava as janelas geradas em HDF5, formato longo, 6 tabelas.
 
@@ -187,6 +200,17 @@ def escrever_run_hdf5(
     janelas_negativas : list[JanelaNegativa]
         Idem, classe negativa (``CenarioNormal`` — sem ``contrato_ativado``,
         ver ``metadados_janela`` abaixo).
+    popularidade_alvo_positivas : dict[int, float] | None
+        ``{window_id: popularidade_alvo}`` da classe positiva — mecanismo
+        do confundidor (a) (Dirichlet de popularidade entre candidatos, ver
+        CLAUDE.md e ``src.pipeline.geracao``). Dict externo, por fora de
+        ``JanelaPositiva`` (que continua com 4 elementos) para não alterar
+        o shape dessa tupla, já consumida por vários pontos do pipeline.
+        Default ``None`` preserva todas as chamadas existentes — grava
+        ``NaN`` em ``metadados_janela.popularidade_alvo`` para toda janela
+        dessa classe.
+    popularidade_alvo_negativas : dict[int, float] | None
+        Idem, classe negativa.
 
     Tabelas gravadas
     -----------------
@@ -196,7 +220,8 @@ def escrever_run_hdf5(
     fonte_c_secao / fonte_c_municipio / fonte_c_estado :
         window_id, classe, split, unidade, fracao_candidato_alvo
     metadados_janela :
-        window_id, classe, split, contrato_ativado, seed_modelo, seed_fonte_b
+        window_id, classe, split, contrato_ativado, seed_modelo,
+        seed_fonte_b, popularidade_alvo
     """
     n_positivas = len(janelas_positivas)
     n_negativas = len(janelas_negativas)
@@ -232,7 +257,10 @@ def escrever_run_hdf5(
             ignore_index=True,
         ),
         "metadados_janela": pd.concat(
-            [_linhas_metadados(janelas_positivas, "positiva", n_positivas), _linhas_metadados(janelas_negativas, "negativa", n_negativas)],
+            [
+                _linhas_metadados(janelas_positivas, "positiva", n_positivas, popularidade_alvo_positivas),
+                _linhas_metadados(janelas_negativas, "negativa", n_negativas, popularidade_alvo_negativas),
+            ],
             ignore_index=True,
         ),
     }

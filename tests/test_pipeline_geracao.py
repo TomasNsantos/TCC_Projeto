@@ -349,7 +349,8 @@ def test_candidato_alvo_zero_explicito_reproduz_hdf5_do_codigo_anterior_a_esta_t
     diferentes mesmo sem nenhuma mudança de conteúdo).
 
     **Ressalva (tarefa posterior, resultado_alvo=k/n_candidatos):** este
-    teste continua passando byte-a-byte mesmo depois de `resultado_alvo`
+    teste continua passando, valor a valor (`assert_frame_equal`), mesmo
+    depois de `resultado_alvo`
     deixar de ser o default fixo `0.5` de `ElectionModel` e passar a ser
     calculado como `K_RESULTADO_ALVO/n_candidatos` em `geracao.py` (ver
     CLAUDE.md) — mas isso NÃO é evidência de retrocompatibilidade do novo
@@ -441,6 +442,239 @@ def test_janela_trafego_fundo_usa_constante_quando_delta_t_zero() -> None:
 # ativar o contrato na maioria das janelas), delta_t=0.0 -- o caso central
 # do diagnóstico.
 _PARAMS_DELTA_T_ZERO = {**_PARAMS_ATIVA_CONTRATO, "delta_t": 0.0}
+
+
+# ---------------------------------------------------------------------------
+# T4, T5, T7, T9, T10: popularidade diferencial entre candidatos via
+# Dirichlet (confundidor (a), ver CLAUDE.md) -- testam o pipeline completo,
+# lendo popularidade_alvo de volta do HDF5 (a grandeza só existe depois que
+# geracao.py monta os dicts e storage.py grava a coluna).
+# ---------------------------------------------------------------------------
+
+
+def test_popularidade_alvo_segue_beta_marginal_da_dirichlet(stub_geracao: ParametrosStubGeracao, tmp_path) -> None:
+    """T4: a marginal de uma coordenada de uma Dirichlet(alpha*1_n) e
+    EXATAMENTE Beta(alpha, (n-1)*alpha) -- propriedade analitica, nao
+    aproximacao. Validar popularidade_alvo (= pesos[candidato_alvo]) contra
+    essa Beta valida a Dirichlet E a independencia alvo x popularidade (D3)
+    simultaneamente: se candidato_alvo nao fosse uniforme/independente dos
+    pesos, a marginal de pesos[candidato_alvo] divergiria da marginal de uma
+    coordenada fixa."""
+    from scipy.stats import beta as beta_dist
+    from scipy.stats import kstest
+
+    n_candidatos = 5
+    populacionais = ParametrosPopulacionaisStub(
+        n_agentes=100, n_secoes=4, n_candidatos=n_candidatos, candidato_alvo=None, alpha_popularidade=1.0
+    )
+
+    resultado = gerar_par_de_classes_real(
+        _PARAMS_ATIVA_CONTRATO, seed=1, n_janelas=300, populacionais=populacionais, stub_geracao=stub_geracao, diretorio_output=tmp_path
+    )
+    metadados = pd.read_hdf(resultado["caminho_output"], "metadados_janela")
+    popularidade_positiva = metadados.loc[metadados["classe"] == "positiva", "popularidade_alvo"]
+
+    estatistica, p_valor = kstest(popularidade_positiva, beta_dist(1, n_candidatos - 1).cdf)
+    assert p_valor > 0.01, f"KS rejeitou Beta(1,{n_candidatos - 1}) como marginal de popularidade_alvo (p={p_valor}, D={estatistica})"
+
+
+def test_popularidade_alvo_dispersao_maior_com_alpha_do_que_sem(stub_geracao: ParametrosStubGeracao, tmp_path) -> None:
+    """T5 (reescrito -- achado da revisão do usuário: `popularidade_alvo`
+    no caminho `None` é a CONSTANTE `1/n_candidatos` em toda janela da
+    classe negativa, por construção de `geracao.py`
+    (`popularidade_alvo_negativas[window_id] = 1.0/populacionais.n_candidatos`
+    quando `alpha_popularidade is None`) -- `pop_none.std()` é
+    literalmente `0.0`, tornando `dp(alpha=1) >= 3*dp(None)` uma
+    asserção TRIVIAL (qualquer dp positivo satisfaz `x >= 0`), não um
+    teste de fato. `popularidade_alvo` por si só não é a grandeza certa
+    para medir dispersão no caminho `None` -- ela não captura NADA do
+    ABM nesse caminho, só ecoa `1/n_candidatos`.
+
+    Grandeza corrigida: dispersão ENTRE JANELAS de `fonte_c_media`
+    (média de `fracao_candidato_alvo` sobre `fonte_c_secao`, a mesma
+    feature real usada em V2/`features_agregadas.extrair_features_bloco_c`)
+    na classe negativa -- essa SIM reflete o ABM completo (ruído amostral
+    de `VoterAgent`, adesão não-racional residual) em AMBOS os caminhos,
+    então a comparação não é trivial em nenhum dos dois lados.
+
+    dp teórico aproximado: no caminho `None`, `fonte_c_media` já tem
+    dp~0,0205 medido empiricamente (documentado no CLAUDE.md, achado do
+    Dia 6) -- ruído amostral do ABM em torno de `~0,28` (baseline de
+    adesão não-racional + voto uniforme). No caminho `alpha=1`, a
+    heterogeneidade de popularidade ADICIONA variância independente (dp
+    teórico de uma coordenada de Dirichlet(1,...,1), n=5:
+    `sqrt(1*4/(5**2*6)) ~= 0,1633`), então o dp de `fonte_c_media` deve
+    ser estritamente maior, não apenas marginalmente -- margem
+    conservadora: `dp(alpha=1) > 3*dp(None)` (fator 3x, deixando folga
+    ampla sobre o ruído de base do ABM, para não ser flaky com poucas
+    janelas).
+    """
+    n_candidatos = 5
+    params_negativa = {**_PARAMS_ATIVA_CONTRATO, "recompensa": 0.0}
+
+    populacionais_none = ParametrosPopulacionaisStub(n_agentes=100, n_secoes=4, n_candidatos=n_candidatos, candidato_alvo=None)
+    populacionais_alpha1 = ParametrosPopulacionaisStub(
+        n_agentes=100, n_secoes=4, n_candidatos=n_candidatos, candidato_alvo=None, alpha_popularidade=1.0
+    )
+
+    resultado_none = gerar_par_de_classes_real(
+        params_negativa, seed=1, n_janelas=300, populacionais=populacionais_none, stub_geracao=stub_geracao, diretorio_output=tmp_path / "none"
+    )
+    resultado_alpha1 = gerar_par_de_classes_real(
+        params_negativa, seed=1, n_janelas=300, populacionais=populacionais_alpha1, stub_geracao=stub_geracao, diretorio_output=tmp_path / "alpha1"
+    )
+
+    fonte_c_none = pd.read_hdf(resultado_none["caminho_output"], "fonte_c_secao")
+    fonte_c_alpha1 = pd.read_hdf(resultado_alpha1["caminho_output"], "fonte_c_secao")
+    media_none = fonte_c_none.loc[fonte_c_none["classe"] == "negativa"].groupby("window_id")["fracao_candidato_alvo"].mean()
+    media_alpha1 = fonte_c_alpha1.loc[fonte_c_alpha1["classe"] == "negativa"].groupby("window_id")["fracao_candidato_alvo"].mean()
+
+    dp_none = media_none.std()
+    dp_alpha1 = media_alpha1.std()
+    assert dp_alpha1 > 3 * dp_none, f"dp(fonte_c_media, alpha=1)={dp_alpha1} nao e > 3x dp(fonte_c_media, None)={dp_none}"
+
+
+def test_alpha_muito_alto_aproxima_dispersao_do_caminho_none(stub_geracao: ParametrosStubGeracao, tmp_path) -> None:
+    """T6 (restaurado no nível do pipeline -- revisão do usuário): o teste
+    equivalente em `test_layer1_abm.py`
+    (`test_pesos_popularidade_quase_uniformes_aceitos_pelo_election_model`)
+    testa só `ElectionModel` isolado com `pesos_popularidade` explícito, e
+    mede dispersão de FREQUÊNCIA DE VOTO (não de `popularidade_alvo`) --
+    não é cobertura equivalente a este teste, renomeado para não parecer
+    que seria.
+
+    Aqui: `alpha_popularidade=1e6` (quase-uniforme) via o caminho real do
+    pipeline (`gerar_par_de_classes_real`, classe POSITIVA), medindo a
+    grandeza que de fato importa -- `popularidade_alvo` lida de volta do
+    HDF5. Com α tão grande, a Dirichlet(α,...,α) concentra quase toda a
+    massa em `p ≈ 1/n_candidatos` para toda janela (variância de cada
+    coordenada de uma Dirichlet(α·1_n) é `O(1/α)` -- converge para zero
+    conforme α cresce), então `popularidade_alvo` deve ter dispersão
+    entre janelas muito pequena, convergindo para o caminho `None`
+    (dispersão ZERO, ver T5): `dp(popularidade_alvo) < 0.01` é a
+    margem usada (bem acima do que a variância teórica O(1/1e6)
+    produziria, folga suficiente para não ser flaky)."""
+    n_candidatos = 5
+    populacionais = ParametrosPopulacionaisStub(
+        n_agentes=100, n_secoes=4, n_candidatos=n_candidatos, candidato_alvo=None, alpha_popularidade=1e6
+    )
+
+    resultado = gerar_par_de_classes_real(
+        _PARAMS_ATIVA_CONTRATO, seed=1, n_janelas=300, populacionais=populacionais, stub_geracao=stub_geracao, diretorio_output=tmp_path
+    )
+    metadados = pd.read_hdf(resultado["caminho_output"], "metadados_janela")
+    popularidade_positiva = metadados.loc[metadados["classe"] == "positiva", "popularidade_alvo"]
+
+    assert popularidade_positiva.std() < 0.01
+
+
+def test_popularidade_alvo_reprodutibilidade_e_variacao_entre_janelas(stub_geracao: ParametrosStubGeracao, tmp_path) -> None:
+    """T7: mesma seed produz HDF5 identico (incluindo popularidade_alvo);
+    window_ids distintos produzem popularidade_alvo distintos (nao e um
+    unico valor fixo pro run inteiro)."""
+    populacionais = ParametrosPopulacionaisStub(
+        n_agentes=50, n_secoes=4, n_candidatos=5, candidato_alvo=None, alpha_popularidade=1.0
+    )
+
+    resultado_1 = gerar_par_de_classes_real(
+        _PARAMS_ATIVA_CONTRATO, seed=3, n_janelas=5, populacionais=populacionais, stub_geracao=stub_geracao, diretorio_output=tmp_path / "r1"
+    )
+    resultado_2 = gerar_par_de_classes_real(
+        _PARAMS_ATIVA_CONTRATO, seed=3, n_janelas=5, populacionais=populacionais, stub_geracao=stub_geracao, diretorio_output=tmp_path / "r2"
+    )
+
+    metadados_1 = pd.read_hdf(resultado_1["caminho_output"], "metadados_janela")
+    metadados_2 = pd.read_hdf(resultado_2["caminho_output"], "metadados_janela")
+    pd.testing.assert_frame_equal(metadados_1, metadados_2)
+
+    popularidade_positiva = metadados_1.loc[metadados_1["classe"] == "positiva", "popularidade_alvo"]
+    assert popularidade_positiva.nunique() > 1, "popularidade_alvo foi constante entre janelas distintas"
+
+
+def test_alpha_popularidade_none_reproduz_metadados_antigos_mais_coluna_nova(
+    populacionais: ParametrosPopulacionaisStub, stub_geracao: ParametrosStubGeracao, tmp_path
+) -> None:
+    """T9 (retrocompatibilidade): compara as SAÍDAS ATUAIS de
+    `gerar_par_de_classes_real` (código desta tarefa, `alpha_popularidade=None`
+    -- caminho default, sem Dirichlet) contra as FIXTURES do v3
+    (`tests/fixtures/candidato_alvo_retrocompat/*.pkl`, geradas por uma
+    tarefa anterior a esta, antes de `popularidade_alvo` existir).
+
+    Critério/tolerância: `pd.testing.assert_frame_equal(df_novo, df_referencia,
+    check_like=False)`, sem `check_exact` explícito -- usa o default do
+    pandas instalado (ver CLAUDE.md, entrada do confundidor (a), para a
+    versão/semântica exata: `check_exact=False` para colunas float
+    `rtol=1e-5`/`atol=1e-8`, comparação exata para colunas de dtype
+    inteiro desde pandas 2.2.0). Aplicado assim às 5 tabelas sem
+    `popularidade_alvo` (`fonte_a`, `fonte_b`, `fonte_c_secao`,
+    `fonte_c_municipio`, `fonte_c_estado`) e, em `metadados_janela`, só
+    às colunas ANTIGAS (lista extraída da própria fixture via
+    `list(df_metadados_referencia.columns)`) -- a fixture do v3 não tem a
+    coluna `popularidade_alvo`, então ela é comparada separadamente,
+    fora do `assert_frame_equal`: checada como presente, sem `NaN`, e
+    numericamente igual a `1/n_candidatos` (`1/3` aqui, via `pytest.approx`,
+    tolerância default do pytest) -- é o valor implícito exato do
+    sorteio uniforme no caminho `None`, que `geracao.py` sempre popula
+    (nunca `NaN`, mesmo sem Dirichlet; `NaN` só ocorreria se o dict de
+    popularidade não fosse passado a `escrever_run_hdf5`, o que não é o
+    caso aqui)."""
+    populacionais_candidato_zero = ParametrosPopulacionaisStub(n_agentes=100, n_secoes=4, n_candidatos=3, candidato_alvo=0)
+    params = {"g": "pool", "delta_t": 20.0, "recompensa": 10.0, "rho": 0.3, "beta": 1, "pi": 0.0}
+
+    resultado = gerar_par_de_classes_real(
+        params, seed=99, n_janelas=4, populacionais=populacionais_candidato_zero, stub_geracao=stub_geracao, diretorio_output=tmp_path
+    )
+
+    for tabela in ("fonte_a", "fonte_b", "fonte_c_secao", "fonte_c_municipio", "fonte_c_estado"):
+        df_novo = pd.read_hdf(resultado["caminho_output"], tabela)
+        df_referencia = pd.read_pickle(_FIXTURES_CANDIDATO_ALVO / f"{tabela}.pkl")
+        pd.testing.assert_frame_equal(df_novo, df_referencia, check_like=False)
+
+    df_metadados_novo = pd.read_hdf(resultado["caminho_output"], "metadados_janela")
+    df_metadados_referencia = pd.read_pickle(_FIXTURES_CANDIDATO_ALVO / "metadados_janela.pkl")
+    colunas_antigas = list(df_metadados_referencia.columns)
+    pd.testing.assert_frame_equal(df_metadados_novo[colunas_antigas], df_metadados_referencia, check_like=False)
+
+    assert "popularidade_alvo" in df_metadados_novo.columns
+    assert df_metadados_novo["popularidade_alvo"].notna().all()
+    assert df_metadados_novo["popularidade_alvo"].tolist() == pytest.approx([1.0 / 3] * len(df_metadados_novo))
+
+
+def test_alpha_popularidade_none_vs_um_candidato_alvo_identico_mesma_seed(
+    stub_geracao: ParametrosStubGeracao, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T10: mesma seed, alpha_popularidade=None vs. alpha_popularidade=1.0
+    => candidato_alvo sorteado e IDENTICO janela a janela. Confirma D3
+    (independencia entre o sorteio de candidato_alvo e a introducao da
+    Dirichlet) na pratica, nao so na teoria da seed distinta -- a seed de
+    popularidade e derivada DEPOIS da de candidato_alvo e nunca influencia
+    aquele sorteio.
+
+    O spy (`_monkeypatch_election_model_espiao`) registra SÓ o kwarg
+    `candidato_alvo` de cada chamada a `ElectionModel` (ver
+    `chamadas.append(kwargs["candidato_alvo"])`) -- não registra
+    `pesos_popularidade` nem qualquer outro kwarg, então a comparação
+    `chamadas_none == chamadas_alpha1` testa exclusivamente a sequência
+    de `candidato_alvo`, nunca um efeito indireto de α sobre o que é
+    capturado."""
+    populacionais_none = ParametrosPopulacionaisStub(n_agentes=50, n_secoes=4, n_candidatos=5, candidato_alvo=None)
+    populacionais_alpha1 = ParametrosPopulacionaisStub(
+        n_agentes=50, n_secoes=4, n_candidatos=5, candidato_alvo=None, alpha_popularidade=1.0
+    )
+
+    chamadas_none: list = []
+    _monkeypatch_election_model_espiao(monkeypatch, chamadas_none)
+    gerar_par_de_classes_real(
+        _PARAMS_ATIVA_CONTRATO, seed=7, n_janelas=10, populacionais=populacionais_none, stub_geracao=stub_geracao, diretorio_output=tmp_path / "none"
+    )
+
+    chamadas_alpha1: list = []
+    _monkeypatch_election_model_espiao(monkeypatch, chamadas_alpha1)
+    gerar_par_de_classes_real(
+        _PARAMS_ATIVA_CONTRATO, seed=7, n_janelas=10, populacionais=populacionais_alpha1, stub_geracao=stub_geracao, diretorio_output=tmp_path / "alpha1"
+    )
+
+    assert chamadas_none == chamadas_alpha1
 
 # Múltiplas seeds de topo, não uma só -- evita teste flaky dependente de uma
 # única realização do processo de Poisson (mesmo raciocínio já usado em

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -338,6 +340,66 @@ def test_granularidade_trivial_hierarquia_bate_com_agregado() -> None:
     assert model.n_estados == 1
     assert model.resultado_eleitoral_por_municipio().iloc[0] == pytest.approx(agregado)
     assert model.resultado_eleitoral_por_estado().iloc[0] == pytest.approx(agregado)
+
+
+# T1-T3, T6: popularidade diferencial entre candidatos via Dirichlet
+# (confundidor (a), ver CLAUDE.md) — testam ElectionModel isoladamente.
+
+
+@pytest.mark.parametrize(
+    "pesos_popularidade",
+    [
+        [0.5, 0.3, 0.1],  # T1a: tamanho errado (n_candidatos=5 no teste)
+        [0.5, 0.3, 0.1, -0.1, 0.3],  # T1b: valor negativo
+        [0.5, 0.3, 0.1, float("nan"), 0.1],  # T1c: NaN
+        [0.5, 0.3, 0.1, 0.2, 0.2],  # T1d: soma != 1 (soma=1.3)
+    ],
+)
+def test_pesos_popularidade_invalido_levanta_erro(pesos_popularidade: list[float]) -> None:
+    with pytest.raises(ValueError):
+        ElectionModel(n_candidatos=5, pesos_popularidade=pesos_popularidade, seed=1)
+
+
+def test_pesos_popularidade_one_hot_forca_candidato_unico() -> None:
+    """pesos=[1,0,0,0,0]: todo agente prefere o candidato 0, sem exceção."""
+    model = ElectionModel(n_agentes=1000, n_candidatos=5, pesos_popularidade=[1.0, 0.0, 0.0, 0.0, 0.0], seed=1)
+
+    assert all(a.candidato_preferido == 0 for a in model.agents)
+
+
+def test_pesos_popularidade_conhecidos_reproduz_frequencia_empirica() -> None:
+    """Pesos arbitrários != uniforme: frequência empírica de cada candidato
+    bate com o peso correspondente, dentro de 4 desvios-padrão binomiais."""
+    n_agentes = 5000
+    pesos = [0.5, 0.3, 0.1, 0.1]
+    model = ElectionModel(n_agentes=n_agentes, n_candidatos=4, pesos_popularidade=pesos, seed=1)
+
+    frequencias = np.bincount([a.candidato_preferido for a in model.agents], minlength=4) / n_agentes
+    for peso, freq in zip(pesos, frequencias):
+        tolerancia = 4 * math.sqrt(peso * (1 - peso) / n_agentes)
+        assert abs(freq - peso) < tolerancia
+
+
+def test_pesos_popularidade_quase_uniformes_aceitos_pelo_election_model() -> None:
+    """NÃO é o teste de T6 (alpha->infinito ~> dp(popularidade_alvo)<0.01
+    no nível do pipeline -- ver test_pipeline_geracao.py::
+    test_alpha_muito_alto_aproxima_dispersao_do_caminho_none, que testa
+    a grandeza real, popularidade_alvo). Este teste cobre só o mecanismo
+    de `pesos_popularidade` explícito recebido por `ElectionModel`
+    isoladamente: pesos quase-uniformes (vindos de uma Dirichlet de alpha
+    muito grande) são aceitos pela validação e produzem uma distribuição
+    de voto de base com dispersão baixa entre candidatos -- checagem
+    fraca, de sanidade do mecanismo (não confundir com cobertura
+    estatística equivalente ao T6 real)."""
+    n_candidatos = 5
+    pesos_quase_uniformes = np.random.default_rng(1).dirichlet([1e6] * n_candidatos)
+    model_pesos = ElectionModel(n_agentes=5000, n_candidatos=n_candidatos, pesos_popularidade=pesos_quase_uniformes, seed=2)
+    model_none = ElectionModel(n_agentes=5000, n_candidatos=n_candidatos, seed=2)
+
+    freq_pesos = np.bincount([a.candidato_preferido for a in model_pesos.agents], minlength=n_candidatos) / 5000
+    freq_none = np.bincount([a.candidato_preferido for a in model_none.agents], minlength=n_candidatos) / 5000
+    assert np.std(freq_pesos) < 0.03
+    assert np.std(freq_none) < 0.03
 
 
 def test_hierarquia_nao_trivial_pondera_corretamente() -> None:

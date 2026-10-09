@@ -179,3 +179,25 @@ def test_eleitores_por_secao_com_n_secoes_explicito_igual_ao_default_nao_levanta
     populacionais = ParametrosPopulacionaisStub(n_agentes=5000, n_secoes=_N_SECOES_DEFAULT, eleitores_por_secao=350)
 
     assert populacionais.n_secoes == 15  # eleitores_por_secao "venceu" silenciosamente
+
+
+# T8: popularidade diferencial entre candidatos via Dirichlet (confundidor
+# (a), ver CLAUDE.md) -- validacao da dataclass.
+
+
+def test_alpha_popularidade_none_nao_levanta_erro() -> None:
+    populacionais = ParametrosPopulacionaisStub()
+
+    assert populacionais.alpha_popularidade is None
+
+
+@pytest.mark.parametrize("alpha_invalido", [0.0, -1.0, float("nan"), float("inf")])
+def test_alpha_popularidade_invalido_levanta_erro(alpha_invalido: float) -> None:
+    with pytest.raises(ValueError):
+        ParametrosPopulacionaisStub(alpha_popularidade=alpha_invalido)
+
+
+def test_alpha_popularidade_positivo_finito_nao_levanta_erro() -> None:
+    populacionais = ParametrosPopulacionaisStub(alpha_popularidade=1.0)
+
+    assert populacionais.alpha_popularidade == 1.0

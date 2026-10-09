@@ -72,6 +72,7 @@ _COLUNAS_METADADO_JANELA_AGREGADA = (
     "split",
     "grupo",
     "contrato_ativado",
+    "popularidade_alvo",
     "beta",
     "delta_t",
     "g",
@@ -83,7 +84,11 @@ _COLUNAS_METADADO_JANELA_AGREGADA = (
 """Colunas de metadado repassadas no dict `"metadados"` de
 `montar_vetor_features_agregadas` — mesmas colunas de
 `loader.COLUNAS_METADADO_CENARIO`/`COLUNAS_METADADO_JANELA` combinadas,
-nunca incluídas em `"features"`."""
+nunca incluídas em `"features"`. `popularidade_alvo` (mecanismo do
+confundidor (a), ver CLAUDE.md) entra aqui pelo mesmo motivo que
+`contrato_ativado`/`pi`/`delta_t`: `montar_vetor_features_agregadas`
+exclui todo nome presente nesta tupla de `colunas_features` — ela nunca
+alcança o vetor de treino do M2."""
 
 
 def _iet_estatisticas(timesteps_com_evento: np.ndarray) -> tuple[float, float, float]:

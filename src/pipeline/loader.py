@@ -52,12 +52,18 @@ COLUNAS_METADADO_CENARIO = ("beta", "delta_t", "g", "pi", "recompensa", "rho", "
 consumidor de M1/M2/M3 deve excluir estas colunas (junto com
 `COLUNAS_METADADO_JANELA`) antes de treinar um modelo."""
 
-COLUNAS_METADADO_JANELA = ("classe", "window_id", "split", "grupo", "contrato_ativado")
+COLUNAS_METADADO_JANELA = ("classe", "window_id", "split", "grupo", "contrato_ativado", "popularidade_alvo")
 """Colunas de identificação/filtro da janela (Requisito 5) — `grupo` e
 `split` devem estar disponíveis para filtro/agrupamento, mas não são
 features. `contrato_ativado` é mantida (não é um metadado de cenário, mas
 também não é feature — é o que definiu `grupo`, incluída por
-transparência/auditoria, não para ser usada como input de detecção)."""
+transparência/auditoria, não para ser usada como input de detecção).
+`popularidade_alvo` (mecanismo do confundidor (a), Dirichlet de
+popularidade entre candidatos — ver CLAUDE.md e `storage.py`) é metadado
+pelo mesmo motivo que `candidato_alvo`/`pi`/`delta_t` o são: conhecê-la
+de antemão tornaria a detecção trivial, não é algo que um detector real
+teria acesso. Nunca deve entrar no vetor de features do M2 — ver
+`features_agregadas._COLUNAS_METADADO_JANELA_AGREGADA`."""
 
 
 @dataclass(frozen=True)
@@ -175,6 +181,12 @@ def _metadados_com_grupo(caminho: Path) -> pd.DataFrame:
     md = pd.read_hdf(caminho, "metadados_janela")
     md = md.copy()
     md["grupo"] = _derivar_grupo(md["classe"], md["contrato_ativado"])
+    if "popularidade_alvo" not in md.columns:
+        # Retrocompatibilidade: arquivos .h5 gerados antes do mecanismo de
+        # popularidade diferencial via Dirichlet (ver CLAUDE.md) não têm
+        # esta coluna em metadados_janela -- NaN, não erro, mesmo padrão
+        # de ausência já usado para contrato_ativado na classe negativa.
+        md["popularidade_alvo"] = float("nan")
     return md
 
 
