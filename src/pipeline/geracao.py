@@ -7,14 +7,16 @@ da interface `GerarParDeClasses`; a ligação entre os dois é feita por
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 from pathlib import Path
 
 import numpy as np
 
-from src.generator.adversarial_mode import gerar_cenario_adversarial
+from src.generator.adversarial_mode import fundir_fonte_a, fundir_fonte_b, gerar_cenario_adversarial
 from src.generator.layer1_abm import ElectionModel
 from src.generator.normal_mode import gerar_cenario_normal
+from src.generator.normal_mode.trafego import gerar_fonte_a_normal, gerar_fonte_b_normal
 from src.pipeline.config import (
     JANELA_TRAFEGO_FUNDO_QUANDO_DELTA_T_ZERO,
     K_RESULTADO_ALVO,
@@ -253,6 +255,46 @@ def gerar_par_de_classes_real(
     como parâmetros adicionais, default `None` nas chamadas que não os
     fornecem.
 
+    **Sétima, oitava e nona fontes de aleatoriedade: superposição de
+    tráfego de fundo na classe positiva (confundidor (b), ver
+    CLAUDE.md) quando `populacionais.superpor_trafego_fundo_positiva`.**
+    Hoje Fonte A/B da positiva são só o desembolso do CSC/cópula — em
+    janelas `positiva_inativa` (contrato não ativou), ficam 100% vazias
+    por construção, um separador estrutural de classe sem relação com o
+    sinal adversarial. Quando a flag está ativa, DEPOIS de
+    `gerar_cenario_adversarial` retornar (que permanece intocada e
+    pura, não recebe nenhum parâmetro novo — decisão D5), três seeds
+    novas são derivadas de `seed_modelo`, na sequência, DEPOIS de
+    `seed_pi_positiva`: `seed_fundo_a_positiva` (tráfego de fundo de
+    Fonte A), `seed_pi_fundo_a_positiva` (máscara π aplicada a esse
+    fundo — independente de `seed_pi_positiva`, que já mascara o
+    desembolso do CSC) e `seed_fundo_b_positiva` (tráfego de fundo de
+    Fonte B). Nenhuma delas reusa `seed_fonte_b` (que já alimenta a
+    cópula Clayton) nem `seed_pi_positiva` — são seeds inteiramente
+    novas, só derivadas quando a flag está ativa.
+
+    `gerar_fonte_a_normal`/`gerar_fonte_b_normal` (as MESMAS funções já
+    usadas pela classe negativa, `normal_mode/trafego.py`, não
+    reimplementadas) geram esse fundo com os MESMOS
+    `stub_geracao.taxa_fonte_a`/`volume_medio_fonte_a`/`taxa_fonte_b` e
+    a MESMA `_janela_trafego_fundo(params["delta_t"])` já usados pela
+    negativa, e o MESMO `modelo.pi` (lido do `ElectionModel` recebido,
+    nunca duplicado como parâmetro solto — mesmo padrão já usado em
+    `gerar_cenario_normal`/`gerar_cenario_adversarial`). O resultado é
+    fundido ao `cenario` original via `dataclasses.replace` +
+    `adversarial_mode.fundir_fonte_a`/`fundir_fonte_b` (funções puras,
+    ver `fusao_trafego_fundo.py`) — `CenarioAdversarial` é
+    `@dataclass(frozen=True)`, então `cenario` é substituído por uma
+    nova instância, nunca mutado in-place.
+
+    Quando a flag está desligada (default `False`): nenhuma seed nova é
+    derivada, nenhuma chamada a `gerar_fonte_a_normal`/
+    `gerar_fonte_b_normal` ocorre, `cenario` permanece exatamente o que
+    `gerar_cenario_adversarial` retornou — comportamento idêntico ao de
+    antes desta funcionalidade (reproduz o v3), mesmo princípio de
+    retrocompatibilidade estrita já usado por `alpha_popularidade=None`/
+    `candidato_alvo` int explícito.
+
     Falhas são capturadas por janela individual, não abortam o lote — só
     propaga (`RuntimeError`) se TODAS as janelas de uma classe falharem
     (sinal de erro sistemático, não pontual).
@@ -350,6 +392,27 @@ def gerar_par_de_classes_real(
                 _seed_sequence_para_int(seed_fonte_b),
                 random_state_pi=seed_pi_positiva,
             )
+
+            if populacionais.superpor_trafego_fundo_positiva:
+                seed_fundo_a_positiva = seed_modelo.spawn(1)[0]
+                seed_pi_fundo_a_positiva = seed_modelo.spawn(1)[0]
+                seed_fundo_b_positiva = seed_modelo.spawn(1)[0]
+                janela_fundo = _janela_trafego_fundo(params["delta_t"])
+                fundo_a = gerar_fonte_a_normal(
+                    janela_fundo,
+                    stub_geracao.taxa_fonte_a,
+                    stub_geracao.volume_medio_fonte_a,
+                    random_state=seed_fundo_a_positiva,
+                    pi=modelo.pi,
+                    random_state_pi=seed_pi_fundo_a_positiva,
+                )
+                fundo_b = gerar_fonte_b_normal(janela_fundo, stub_geracao.taxa_fonte_b, random_state=seed_fundo_b_positiva)
+                cenario = dataclasses.replace(
+                    cenario,
+                    fonte_a=fundir_fonte_a(fundo_a, cenario.fonte_a),
+                    fonte_b=fundir_fonte_b(fundo_b, cenario.fonte_b),
+                )
+
             janelas_positivas.append((window_id, cenario, seed_modelo, seed_fonte_b))
             popularidade_alvo_positivas[window_id] = (
                 float(pesos_popularidade[candidato_alvo])

@@ -255,6 +255,9 @@ class ParametrosPopulacionaisStub:
         _N_SECOES_DEFAULT`` (os dois campos setados de forma ambígua —
         ver `eleitores_por_secao` acima), ou se ``alpha_popularidade`` não
         for ``None``/finito/positivo (ver `alpha_popularidade` abaixo).
+    TypeError
+        Se ``superpor_trafego_fundo_positiva`` não for ``bool`` (ver
+        `superpor_trafego_fundo_positiva` abaixo).
 
     alpha_popularidade : float | None
         Concentração (α) da Dirichlet(α·1_n) usada para sortear
@@ -265,6 +268,27 @@ class ParametrosPopulacionaisStub:
         ``pesos_popularidade=None`` — comportamento idêntico ao de antes
         deste campo existir. Mesmo princípio de retrocompatibilidade v0 já
         usado por ``candidato_alvo``/``pi``/``beta``.
+    superpor_trafego_fundo_positiva : bool
+        Mecanismo do confundidor (b) (ver CLAUDE.md) — quando ``True``,
+        ``gerar_par_de_classes_real`` soma à Fonte A/B da classe positiva
+        (hoje só o desembolso do CSC/cópula) o MESMO tráfego de fundo
+        Poisson que a classe negativa já recebe (``gerar_fonte_a_normal``/
+        ``gerar_fonte_b_normal``, mesmos parâmetros/janela/π), em TODAS
+        as janelas, ativas e inativas. Default ``False`` é
+        retrocompatibilidade estrita: nenhuma seed nova é derivada, nenhum
+        tráfego de fundo é gerado para a positiva — comportamento idêntico
+        ao de antes deste campo existir (reproduz o v3). Validado como
+        ``bool`` estrito em ``__post_init__`` (``isinstance``, não
+        verificação de truthy) — rejeita qualquer valor que não seja
+        literalmente ``True``/``False`` com ``TypeError``, para que um
+        valor truthy não-bool (ex. a string ``"False"``, que é truthy em
+        Python) não seja aceito silenciosamente. **Este campo vive
+        aqui por PRECEDÊNCIA estrutural de ``alpha_popularidade`` (mesmo
+        padrão de dataclass/default retrocompatível), não porque seja um
+        eixo populacional (não descreve a população de agentes) nem um
+        eixo do design fatorial (não é π/g/Δt/λ/ρ/β) — é uma opção de
+        COMPOSIÇÃO do gerador que por acidente de precedente mora nesta
+        dataclass.**
     """
 
     n_agentes: int = 500
@@ -276,6 +300,7 @@ class ParametrosPopulacionaisStub:
     prob_conformidade: float = 1.0
     eleitores_por_secao: int | None = None
     alpha_popularidade: float | None = None
+    superpor_trafego_fundo_positiva: bool = False
 
     def __post_init__(self) -> None:
         if self.eleitores_por_secao is not None:
@@ -294,6 +319,13 @@ class ParametrosPopulacionaisStub:
         ):
             raise ValueError(
                 f"alpha_popularidade deve ser > 0 e finito, recebido {self.alpha_popularidade!r}."
+            )
+        if not isinstance(self.superpor_trafego_fundo_positiva, bool):
+            raise TypeError(
+                "superpor_trafego_fundo_positiva deve ser bool (True/False), recebido "
+                f"{self.superpor_trafego_fundo_positiva!r} ({type(self.superpor_trafego_fundo_positiva).__name__}) "
+                "-- valores truthy não-bool (ex. a string \"False\", que é truthy em Python) seriam "
+                "aceitos silenciosamente sem esta checagem explícita."
             )
 
 

@@ -1769,6 +1769,451 @@ que a Camada 3 (coordenação) está funcionando bem.
   para `tau_kendall`/π/`K_RESULTADO_ALVO`
   neste arquivo).
 
+- **Superposição de tráfego de fundo na classe positiva (confundidor
+  (b), v4) — mecanismo implementado, V1 passou, condicionado a V2/V3;
+  decisão do autor, sem consenso formal com os orientadores.** Endereça
+  o item 3(b) da lista `[SÓ ORIENTADOR]` de
+  `docs/pendencias_fechadas_dia9_semana9-10.md`: a classe negativa
+  recebe tráfego de fundo Poisson (Fonte A/B) e a positiva não — Fonte A
+  da positiva era só o desembolso do CSC
+  (`ElectionModel.fonte_a_eventos_fronteira`), Fonte B só a cópula
+  (`layer2_copula.gerar_fonte_b`). Em janelas `positiva_inativa`
+  (`contrato_ativado=False`), Fonte A/B ficavam 100% vazias por
+  construção — confirmado nos HDF5 do V2 do confundidor (a) e já
+  registrado acima ("Peculiaridade — positiva_inativa e ausência total
+  em Fonte A/B") — um separador determinístico de classe, sem relação
+  com o sinal adversarial; `m2_xgboost.py` documentava essa ausência
+  como "estrutural, não vazamento", leitura que deixa de valer quando a
+  positiva passa a ter tráfego de fundo também.
+
+  **Mecanismo (D1-D6, decisões fechadas com o usuário, não reabertas):**
+  a classe positiva passa a receber o MESMO tráfego de fundo que a
+  negativa (mesmas funções `gerar_fonte_a_normal`/`gerar_fonte_b_normal`,
+  não reimplementadas; mesmos `taxa_fonte_a`/`volume_medio_fonte_a`/
+  `taxa_fonte_b` do `ParametrosStubGeracao`; mesma
+  `geracao._janela_trafego_fundo(delta_t)`; mesmo `modelo.pi` aplicado
+  ao fundo de A), em TODAS as janelas (ativas e inativas), atrás da
+  flag `ParametrosPopulacionaisStub.superpor_trafego_fundo_positiva:
+  bool = False` — default retrocompatível estrito (reproduz o v3 sem
+  nenhuma seed nova derivada). A fusão em si fica num módulo novo e
+  puro, `src/generator/adversarial_mode/fusao_trafego_fundo.py`
+  (`fundir_fonte_a`/`fundir_fonte_b`, sem RNG/IO/conhecimento de
+  `ElectionModel`), chamado só em `src/pipeline/geracao.py` — D5:
+  `gerar_cenario_adversarial` (`adversarial_mode/cenario.py`) permanece
+  INTOCADA e pura, `CenarioAdversarial` é substituída via
+  `dataclasses.replace` (é `@dataclass(frozen=True)`), não mutada —
+  isso preserva todos os testes já existentes sobre
+  `gerar_cenario_adversarial` isolada (ex.
+  `test_adversarial_mode.py::test_contrato_nao_ativa_fonte_b_vazia_e_copula_nao_chamada`,
+  que chama a função direto, sem passar por `geracao.py`).
+
+  **Fórmula de fusão de Fonte A** (`fundir_fonte_a`) — união externa por
+  `timestep`: `n_eventos`/`volume` somam; `timestamp_medio` combinado é
+  a média ponderada por `n_eventos`; `dispersao_timestamp` combinada
+  usa a lei da variância total SOBRE AS VARIÂNCIAS (cada desvio-padrão
+  elevado ao quadrado antes de entrar na fórmula — `dispersao_timestamp`
+  é um desvio-padrão, não uma variância —, raiz quadrada no resultado
+  final). Propriedade verificada em teste
+  (`tests/test_fusao_trafego_fundo.py`, `rtol=1e-9`, não comparação
+  bit-a-bit): o resultado é NUMERICAMENTE IDÊNTICO (até arredondamento
+  de ponto flutuante — a média ponderada e a variância combinada podem
+  divergir do recálculo em até 1 ULP pela ordem diferente de operações
+  em float64) a recalcular média/desvio-padrão a partir dos timestamps
+  brutos dos dois grupos concatenados — não uma aproximação algébrica,
+  só não é garantia de identidade bit-a-bit. `timestep`/`n_eventos`
+  permanecem `int64` no resultado (dtypes reforçados explicitamente, não
+  deixados para inferência do pandas — concatenar com uma tabela vazia
+  promoveria para `float`/`object` sem esse reforço). `fundir_fonte_b` é
+  concatenação simples de timestamps, sem ordenar (nenhum consumidor a
+  jusante depende de ordem). Identidade testada nas duas: fundo
+  vazio+csc==csc, csc vazio+fundo==fundo, exatamente.
+
+  **Seeds novas (D4), só com a flag ligada, derivadas DEPOIS de
+  `seed_pi_positiva`:** `seed_fundo_a_positiva`,
+  `seed_pi_fundo_a_positiva` (independente de `seed_pi_positiva`, que já
+  mascara o desembolso do CSC) e `seed_fundo_b_positiva` — nunca reusam
+  `seed_fonte_b` (cópula) nem `seed_pi_positiva`. Com a flag desligada,
+  nenhuma seed nova é derivada e `spawn_key` de todas as seeds já
+  existentes permanece idêntico — EXCETO uma ressalva encontrada durante
+  a implementação (não prevista no plano original): mesmo com a flag
+  ligada e `taxa_fonte_a=taxa_fonte_b=0.0` (fundo sempre vazio por
+  `rng.poisson(0)==0`), os `.spawn()` das 3 seeds novas ainda ocorrem
+  (são derivadas antes de saber que o fundo vai ficar vazio) — isso muda
+  o estado interno do `SeedSequence` de `seed_modelo`
+  (`n_children_spawned`), que aparece no `repr()` gravado em
+  `metadados_janela.seed_modelo`. Mesmo efeito colateral já documentado
+  para `candidato_alvo=None`/`alpha_popularidade` ("Efeito colateral no
+  spawn_key", acima) — não é uma regressão desta mudança, é o mesmo
+  padrão já aceito no projeto; os testes T2/T3 comparam todas as
+  colunas de DADO (fonte_a/b/c, `contrato_ativado`, `popularidade_alvo`)
+  mas excluem `seed_modelo`/`seed_fonte_b` dessa comparação específica,
+  com a ressalva documentada no próprio teste.
+
+  **D2 — onde vive a flag:** `ParametrosPopulacionaisStub`, não
+  `ParametrosStubGeracao` (que é "sem default, obrigatório" por
+  convenção — não combina com uma flag booleana default-`False`).
+  **Precisão de redação:** esta flag vive nesta dataclass por
+  PRECEDÊNCIA estrutural de `alpha_popularidade` (mesmo padrão de
+  campo/default retrocompatível) — não porque seja, em si, um eixo
+  populacional (não descreve nada sobre a população de agentes) nem um
+  eixo do design fatorial (não é π/g/Δt/λ/ρ/β). É uma opção de
+  COMPOSIÇÃO do gerador (liga/desliga um mecanismo estrutural do
+  pipeline) que por acidente de precedente mora na mesma dataclass que
+  os parâmetros populacionais reais — distinção registrada aqui para
+  não confundir leitura futura.
+
+  **Correções de texto (não lógica) em `features_agregadas.py`:**
+  `ambas_vazias = fonte_a_vazia & fonte_b_vazia` (docstring do módulo e
+  de `montar_vetor_features_agregadas`) não descreve mais
+  "identifica `positiva_inativa` por construção" sem qualificação — a
+  afirmação só vale com a flag desligada (default, comportamento do
+  v3); com a flag ligada, `positiva_inativa` pode ter `ambas_vazias
+  =False` também, vindo do tráfego de fundo. Nenhuma mudança de lógica:
+  `ambas_vazias` já só existia em `"metadados"`, nunca em `"features"`
+  — sem vazamento para o M2 em nenhum dos dois casos.
+
+  **Achados de busca exaustiva (agent Explore) que NÃO quebram** (ponto
+  (c) da tarefa — "A/B vazia ⇒ classe/ativação"): `m2_xgboost.py`
+  (docstrings/decisão 1, categorização "flag de vazio = estrutural") e
+  `scripts/rodar_m2_grid_completo.py` (mesma categorização) — scripts de
+  produção já executados sobre o v3, não rerodados por esta tarefa, só
+  texto desatualizado quando/se M2 rodar de novo sobre um v4 com a flag
+  ligada; `tests/test_pipeline_features_agregadas.py::test_integracao_leve_com_arquivo_real_recompensa_0_5`
+  (assert `fonte_a_vazia.all()` para `positiva_inativa`) — roda sobre o
+  arquivo REAL do v3 em disco, nunca regenerado por esta tarefa, flag
+  default-off; `tests/test_adversarial_mode.py::test_contrato_nao_ativa_fonte_b_vazia_e_copula_nao_chamada`
+  — chama `gerar_cenario_adversarial` direto, função que D5 mantém pura
+  e sem a flag. `loader._derivar_grupo` já deriva `grupo` via
+  `contrato_ativado`, nunca via "A/B vazia" — seguro sem alteração.
+  Relatórios/notebooks de EDA (`docs/consolidacao_dia8_semana9-10.md`,
+  `scripts/eda/*.py`, 2 notebooks) ficam com narrativa/saída descritiva
+  desatualizada — fora do escopo desta tarefa (não tocar `docs/`),
+  revisão fica para quando o v4 completo for gerado/re-executado.
+
+  **Limitações:** fundo Poisson homogêneo independente, sem picos/
+  ciclos nem correlação com o CSC (mesma suposição v0 já usada para a
+  classe negativa); razão sinal/fundo imposta pelos placeholders
+  `taxa_fonte_a`/`volume_medio_fonte_a`/`taxa_fonte_b` (inalterados no
+  grid principal, D3) — questão em aberto para o orientador, não
+  ajustada para tornar as classes menos separáveis (seria ajuste de
+  parâmetro orientado ao resultado). Caminho técnico para explorar
+  multiplicadores grandes do fundo (V3, abaixo) sem estourar
+  armazenamento: agregar Fonte B por timestep reaproveitando
+  `contagem_por_timestep` (já existe em `normal_mode/trafego.py`, usado
+  por `binning.py`) em vez de manter uma linha por evento — trabalho
+  pós-gate, não implementado aqui. Lastro da suposição de que π se
+  aplica ao fundo da positiva do mesmo jeito que já se aplica ao fundo
+  da negativa: documentação oficial da Aztec Network (já citada nas
+  entradas de π acima) — a conferir no texto primário, não reverificada
+  nesta tarefa.
+
+  **Registro prévio da expectativa, critério de confirmação e previsão
+  secundária (fixados ANTES de rodar V2, verbatim do autor — não
+  editados depois do resultado real):**
+
+  > Derivado da caracterização somente-leitura do v3 (π=0,5, ρ=0,5,
+  > β=1, seed=1; medianas por janela): CSC ativo gera ΣeventosA=138 (59
+  > em r=0,5) e ~275 eventos de B (118 em r=0,5); o fundo da negativa
+  > gera ΣeventosA=12 e 24 de B (Δt=0 e 24) ou 1 e 2 (Δt=2). Logo a
+  > superposição soma ≤~9% (Δt=24) e <1% (Δt=2) ao sinal das janelas
+  > ativas.
+  > E1 (inativas): flag off, AUC(neg vs inativa; só A/B) ≥ 0,95
+  > (esperado ≈1,00 em Δt∈{0,24} e ≈0,975 em Δt=2, onde ~5% das
+  > negativas têm A e B ambas vazias). Flag on: AUC ∈ [0,45; 0,55]. Só
+  > células com n_inativa≥100.
+  > E2 (ativas): flag on, AUC(neg vs ativa; só A/B) ≥ 0,99 em toda
+  > célula com n_ativa≥50.
+  > E3 (global): flag on, r=1,0: AUC(neg vs todas) ≥ 0,99; r=0,5: AUC
+  > dentro de ±0,03 de 0,5+f_ativa/2 (f_ativa medido no arquivo). Flag
+  > off: AUC global ≥ 0,97.
+  > E4 (paridade): flag on, janelas inativas vs negativas: KS (discreto,
+  > conservador) com p>0,01 e medianas de ΣeventosA e de B iguais, nas
+  > células com n_inativa≥100.
+  > E5 (V3, aproximação normal AUC≈Φ(d/(s√2)) com d_A=138, s_A=√(12m);
+  > d_B=275, s_B=√(24m)): AUC de ΣeventosA ≈ 1,00 (m=1, 10), ≈0,998
+  > (m=100), ≈0,81 (m=1000), ≈0,61 (m=10000); AUC do nº de eventos de B
+  > ≈ 1,00 (m=1, 10, 100), ≈0,90 (m=1000), ≈0,66 (m=10000). Tolerância
+  > ±0,08 onde a previsão é <0,97 e ≥0,97 onde é ≥0,99 (n=100
+  > janelas/classe). Desvio maior é para investigar, não para ajustar.
+  > Critério de confirmação: E1–E4 todos satisfeitos (E5 é descritivo,
+  > com a tolerância acima). Falha de qualquer um é para investigar e
+  > reportar, NÃO para ajustar parâmetros.
+  > Previsão secundária (fixada antes do V2): em r≥1,0 o AUC só-A/B
+  > permanece ≈1,0 com o fundo no placeholder, então a correção (b) NÃO
+  > devolve espaço para C7>max(C1,C2,C3) nessas células; isso é
+  > esperado e será reportado como achado. A separabilidade só-contagem
+  > só se aproxima de 0,6–0,8 com m≈10³–10⁴ (V3), fora do alcance do
+  > grid atual por custo de armazenamento (B é uma linha por evento); a
+  > decisão sobre a escala fica para o orientador.
+
+  **V1 — PASSOU.** Flag off, config exata do v3 (`alpha_popularidade=None`,
+  `candidato_alvo=None`): as 6 tabelas (colunas antigas de
+  `metadados_janela` incluídas) são idênticas, valor a valor
+  (`assert_frame_equal`), ao arquivo real do v3.
+
+  **V2 — resultado real (π=0,5, ρ=0,5, β=1, seed=1, g=pool,
+  α_popularidade=1,0, 1000 janelas/classe, 12 células):**
+
+  | Δt | r | flag | n_ativa | n_inativa | AUC(neg vs todas) | AUC(neg vs ativa) | AUC(neg vs inativa) | KS p (inativa×negativa) |
+  |---|---|---|---|---|---|---|---|---|
+  | 0 | 0,5 | off | 339 | 661 | 0,3390 | 1,0000 | **0,0000** | 0,0000 |
+  | 0 | 0,5 | on | 339 | 661 | 0,6615 | 1,0000 | **0,4880** | 0,9385 |
+  | 0 | 1,0 | off | 1000 | 0 | 1,0000 | 1,0000 | NaN | NaN |
+  | 0 | 1,0 | on | 1000 | 0 | 1,0000 | 1,0000 | NaN | NaN |
+  | 2 | 0,5 | off | 339 | 661 | 0,3542 | 1,0000 | **0,0230** | ≈0 |
+  | 2 | 0,5 | on | 339 | 661 | 0,6700 | 1,0000 | **0,5007** | 0,9323 |
+  | 2 | 1,0 | off | 1000 | 0 | 1,0000 | 1,0000 | NaN | NaN |
+  | 2 | 1,0 | on | 1000 | 0 | 1,0000 | 1,0000 | NaN | NaN |
+  | 24 | 0,5 | off | 339 | 661 | 0,3390 | 1,0000 | **0,0000** | 0,0000 |
+  | 24 | 0,5 | on | 339 | 661 | 0,6615 | 1,0000 | **0,4880** | 0,9385 |
+  | 24 | 1,0 | off | 1000 | 0 | 1,0000 | 1,0000 | NaN | NaN |
+  | 24 | 1,0 | on | 1000 | 0 | 1,0000 | 1,0000 | NaN | NaN |
+
+  **Tempo por janela — overhead real medido, não desprezível.** Tempo
+  por janela nas 12 células: 0,029–0,043s. Comparando cada par
+  (mesmo Δt/recompensa, flag off vs. on): overhead de **+4,1% a
+  +19,0% (média +11,5%)** — correção de uma formulação anterior desta
+  entrada ("sem diferença relevante"), que subestimava o custo real do
+  tráfego de fundo extra.
+
+  **Duas medições de tempo de geração do v4 completo, cada uma com sua
+  base e configuração — não um número único, para não confundir
+  contextos de medição diferentes:**
+
+  1. **Projeção a partir de `scripts/benchmark_geracao.py`** (medição
+     SERIAL, um único processo, sem `orquestrar_paralelo` — confirmado
+     lendo o script: chama `gerar_cenario_adversarial`/
+     `gerar_cenario_normal` direto em loop, nenhum `Parallel`/`joblib`):
+     `N_RUNS_GRID_PRINCIPAL=1620` × `N_JANELAS_POR_CLASSE_PADRAO=1000`
+     × 2 classes, à taxa medida no V2 (média 0,0318s/janela sem a flag,
+     0,0355s/janela com a flag) → **≈28,9h sem a flag, ≈32,3h com a
+     flag** (projeção serial).
+  2. **Medição real do v3 em produção** (via `gerar_dataset_producao_v3.py`,
+     que usa `orquestrar_paralelo` — `n_jobs` default
+     `max(1, cpu_count()-1)`, não passado explicitamente no script):
+     **~1h de parede para as 90 combinações `delta_t=0.0`, ~40s/arquivo**
+     — fonte: não localizada uma medição explícita desse tempo total no
+     CLAUDE.md nem em log persistido; valor conforme informado pelo
+     autor, não reverificado por este agente. Projeção para o v4
+     completo (675 arquivos, mesma ordem de grandeza por arquivo):
+     **≈7,5h sem a flag; com o overhead medido (+4,1% a +19,0%) ≈7,8h a
+     ≈8,9h (ponto central +11,5% ≈8,4h) com a flag.**
+
+  **Hipótese para a diferença ~4× entre as duas medições (28,9h serial
+  vs. ~7,5h paralelo) — plausível e consistente com o código, NÃO
+  confirmada quanto ao hardware exato:** `benchmark_geracao.py` roda em
+  1 processo; `gerar_dataset_producao_v3.py` roda via
+  `orquestrar_paralelo`/`joblib`/`loky`, `n_jobs` default. Se a máquina
+  que gerou o v3 tivesse 4 núcleos (ex. i3-8100T, hipótese do autor),
+  `n_jobs=3` (`cpu_count()-1`) explicaria boa parte do fator: 28,9h/3
+  ≈ 9,6h, próximo da ordem de grandeza da medição real (~7,5h) — a
+  diferença residual é esperada, já que os parâmetros de teste do
+  benchmark (`n_agentes=100`, `recompensa=10.0` fixo) diferem dos
+  parâmetros reais do grid v3 (`n_agentes=500`, recompensa/π/ρ
+  variando). **Não confirmado: o número exato de núcleos da máquina que
+  gerou o v3** — não é um fato recuperável do código-fonte, só do
+  hardware usado naquela sessão; registrado aqui como hipótese razoável,
+  não como medição verificada.
+
+  **Procedimento/classificador usado — item exigido explicitamente,
+  para comparar com o V2 do confundidor (a):** idêntico ao V2 do (a) —
+  `sklearn.metrics.roc_auc_score` sobre um ÚNICO score/feature
+  univariado, SEM classificador (nenhum XGBoost/M1/M2), SEM split
+  treino/teste (`calcular_split` não é lido, o arquivo completo entra
+  direto na métrica). V2(a) usava `fonte_c_media` (Fonte C); V2(b) usa
+  `ΣeventosA + nº eventos B` (Fonte A+B). **Nenhuma divergência de
+  procedimento entre os dois** — mesmo padrão de AUC univariada direta,
+  só a feature de entrada muda (consistente com o escopo de cada
+  confundidor). O pipeline M2 completo (XGBoost, split) é tratado
+  separadamente, ver V2b pós-hoc abaixo.
+
+  **Avaliação contra o critério de confirmação (E1-E4; reportado, NÃO
+  ajustado — nenhum parâmetro de `src/` foi alterado por causa destes
+  números):**
+
+  - **E2 CONFIRMADO**: AUC(neg vs ativa; flag on) = 1,0000 em toda célula
+    com n_ativa≥50 (previsto ≥0,99).
+  - **E4 CONFIRMADO**: flag on, nas 3 células com n_inativa≥100 (661 em
+    cada), KS p=0,9323–0,9385 (>0,01) e medianas de ΣeventosA/nº eventos
+    B idênticas entre inativa e negativa (12=12/24=24 em Δt∈{0,24};
+    1=1/2=2 em Δt=2) — paridade completa confirmada.
+  - **E1-ligada CONFIRMADO**: AUC(neg vs inativa; flag on) =
+    0,4880/0,5007/0,4880 ∈ [0,45;0,55] — bate com a previsão.
+  - **E1-desligada FALHOU, literalmente, como medido no V2 original
+    (score = ΣeventosA + nº eventos B, sem inversão de sinal):**
+    AUC(neg vs inativa; flag off) = **0,0000/0,0230/0,0000** — previsto
+    ≥0,95 (esperado ≈1,00 em Δt∈{0,24}, ≈0,975 em Δt=2). FALHA real,
+    registrada sem ajuste de parâmetro.
+  - **E3-desligada (r=0,5) FALHOU, literalmente:** AUC(neg vs todas;
+    flag off, r=0,5) = **0,339/0,354/0,339** — previsto ≥0,97 ("flag
+    off: AUC global ≥ 0,97"). FALHA real, registrada sem ajuste.
+  - **E3-ligada e E3-desligada (r=1,0) CONFIRMADOS**: flag on, r=1,0 →
+    AUC(neg vs todas)=1,0000 em todo Δt (previsto ≥0,99); r=0,5 flag on
+    → AUC=0,6615–0,6700, dentro de ±0,03 de 0,5+f_ativa/2=0,6695
+    (f_ativa=0,339 medido); flag off, r=1,0 → AUC=1,0000 (≥0,97,
+    confirmado).
+
+  **Nota rotulada "PÓS-HOC" (análise feita DEPOIS de ver o resultado,
+  não parte do registro prévio — o bloco "Registro prévio..." acima
+  permanece intocado, verbatim, sem nenhuma edição) — causa raiz de
+  E1-desligada e E3-desligada(r=0,5):** o score univariado usado
+  (`ΣeventosA + nº eventos B`) é MONÓTONO — um único sentido, "score
+  alto ⇒ rótulo 1" — mas o registro prévio não fixou explicitamente a
+  convenção de sinal esperada. Com a flag desligada, `positiva_ativa`
+  tem MAIS eventos que `negativa` (score alto ⇒ positiva, convenção
+  correta), enquanto `positiva_inativa` tem MENOS eventos que
+  `negativa` (score BAIXO ⇒ positiva — convenção oposta). Um score
+  monótono não pode capturar os dois padrões simultaneamente: ele
+  acerta `positiva_ativa` (AUC=1,0000, correto) e erra sistematicamente
+  `positiva_inativa` (AUC→0, invertido) — e, ao juntar os dois
+  subgrupos em "todas as positivas" (E3), o resultado fica no meio
+  (0,339-0,354), porque os dois efeitos se cancelam parcialmente. **Não
+  é "célula combinando níveis de recompensa"** (formulação anterior,
+  incorreta, já substituída aqui) — é a MESMA causa em E1 e E3: um
+  único score monótono não separa "ativas com mais eventos" e "inativas
+  com menos eventos" ao mesmo tempo, com o mesmo sinal.
+
+  **Verificação pós-hoc, com o sinal do score invertido (score =
+  -(ΣeventosA + nº eventos B)), rodada sobre os MESMOS HDF5 já gerados
+  (sem regenerar nada):** AUC(neg vs inativa; flag off, sinal invertido)
+  = **1,0000/0,9770/1,0000** (Δt=0/2/24) — bate com o que o registro
+  prévio esperava (≈1,00 em Δt∈{0,24}, ≈0,975 em Δt=2 — 0,9770 medido
+  está a 0,002 do previsto). Isso confirma a causa: a previsão de E1
+  estava correta em MAGNITUDE, só a convenção de sinal do score não
+  havia sido fixada antecipadamente. `positiva_inativa` com flag off
+  continua sendo uma propriedade real e já documentada do gerador
+  ("Peculiaridade — positiva_inativa e ausência total em Fonte A/B") —
+  perfeitamente separável da negativa, só que por ter MENOS eventos,
+  não mais. Com a flag ligada, essa separabilidade (em qualquer sinal)
+  cai para o acaso (AUC≈0,49-0,50/0,51), confirmando que o mecanismo do
+  confundidor (b) funciona como pretendido — a falha estava na
+  convenção de sinal não fixada no registro prévio, não no mecanismo.
+
+  **Leitura conjunta:** apesar de E1-desligada e E3-desligada(r=0,5)
+  terem FALHADO literalmente contra o critério fixado (causa: convenção
+  de sinal não especificada no registro prévio, não um erro do
+  mecanismo — ver nota pós-hoc acima, confirmada pela verificação com
+  sinal invertido), o mecanismo do confundidor (b) em si funciona como
+  pretendido: com a flag ligada, a separabilidade trivial de
+  `positiva_inativa` (antes perfeita, numa direção ou outra) cai para
+  praticamente acaso (AUC≈0,49-0,51) nas 3 células testadas, com
+  paridade estatística completa confirmada contra a classe negativa
+  (E4). Em r≥1,0 (sem `positiva_inativa` nessas células, `f_ativa=1,0`),
+  a separabilidade via A+B continua perfeita com ou sem a flag — AUC=
+  1,0000 em toda combinação — confirmando a previsão secundária do
+  registro prévio: a correção (b) não devolve espaço para
+  C7>max(C1,C2,C3) nessas células, resultado esperado e não um problema
+  do mecanismo.
+
+  **V2b — NÃO PRÉ-REGISTRADO, pós-hoc: pipeline M2 completo (XGBoost
+  sobre features A+B — bloco A, bloco B, bloco de coordenação, SEM
+  Fonte C —, partição `calcular_split` via `metadados["split"]`,
+  `train`/`val`/`test` 70/15/15) nos arquivos r=0,5 já gerados pelo V2
+  (3 Δt × flag off/on), reusando `montar_vetor_features_agregadas`
+  (`features_agregadas.py`) sem reescrever nenhuma lógica de extração.
+  Diferença de procedimento em relação ao V2 original: AQUI há
+  classificador real (`XGBClassifier`, hiperparâmetros default, early
+  stopping em `val`) e split treino/teste — resolve o problema de
+  convenção de sinal do score univariado (um classificador aprende a
+  direção certa para cada subgrupo, não fica preso a um único sentido
+  monótono).**
+
+  Previsões fixadas ANTES de rodar este script (novas, pós-hoc — não
+  são o registro prévio original do confundidor (b), que trata só do
+  score univariado sem classificador):
+  > desligada: AUC(neg vs inativa) ≥ 0,97 e AUC global ≥ 0,97.
+  > ligada: AUC(neg vs inativa) ∈ [0,43; 0,57] e AUC global ≈ 0,67 ± 0,05.
+
+  | Δt | flag | n_train/val/test | AUC global (test) | AUC(neg vs inativa, test) |
+  |---|---|---|---|---|
+  | 0 | off | 1400/300/300 | 1,0000 | 1,0000 |
+  | 0 | on | 1400/300/300 | 0,6788 | 0,4981 |
+  | 2 | off | 1400/300/300 | 0,9829 | 0,9733 |
+  | 2 | on | 1400/300/300 | 0,6614 | 0,4710 |
+  | 24 | off | 1400/300/300 | 1,0000 | 1,0000 |
+  | 24 | on | 1400/300/300 | 0,6856 | 0,5088 |
+
+  **Todas as 6 previsões pós-hoc CONFIRMADAS**: desligada bate ≥0,97 em
+  AUC global E AUC(neg vs inativa) nos 3 Δt; ligada bate ≈0,67±0,05 em
+  AUC global e dentro de [0,43;0,57] em AUC(neg vs inativa) nos 3 Δt.
+  Confirma, com um classificador real (não um score univariado fixo),
+  que: (1) sem a flag, `positiva_inativa` é perfeitamente detectável
+  (o classificador aprende a direção certa, ao contrário do score
+  monótono do V2 original); (2) com a flag, a detecção cai para a
+  faixa ≈0,67 global/≈0,50 inativa — consistente com o que o score
+  univariado medido com sinal correto (verificação pós-hoc acima)
+  também indicava. Não substitui M1/M2 completo sobre um v4 inteiro
+  (continua fora do escopo desta tarefa) — é um ponto de verificação
+  pontual sobre os mesmos 6 arquivos do V2(r=0,5), não pré-registrado.
+
+  **V3 — resultado real (Δt=24, r=1,0, π=0,5, ρ=0,5, β=1, seed=1,
+  g=pool, α_popularidade=1,0, flag on, 100 janelas/classe;
+  `volume_medio_fonte_a` inalterado, só `taxa_fonte_a`/`taxa_fonte_b`
+  multiplicadas por m):**
+
+  | m | tamanho (MB) | mediana ΣeventosA ativa/negativa | mediana nB ativa/negativa | AUC ΣeventosA | AUC nEventosB | AUC max evts/timestep A |
+  |---|---|---|---|---|---|---|
+  | 1 | 2,0 | 149 / 12 | 299 / 25 | 1,0000 | 1,0000 | 1,0000 |
+  | 10 | 4,0 | 255,5 / 121 | 515,5 / 243 | 1,0000 | 1,0000 | 1,0000 |
+  | 100 | 21,6 | 1337 / 1204 | 2673 / 2413,5 | 0,9975 | 1,0000 | 0,9990 |
+  | 1000 | 195,8 | 12164 / 12012,5 | 24267 / 24043,5 | 0,8575 | 0,8771 | 0,7816 |
+
+  **PAROU em m=10000, conforme a condição de parada do plano — risco
+  real de OOM, não hipotético.** No momento em que o processo de
+  m=10000 foi interrompido, o sistema tinha apenas 1,4 GB livres de
+  15,81 GB totais, e o processo já consumia ~2,7 GB (`WorkingSet`
+  reportado negativo pelo PowerShell — overflow de inteiro de 32 bits
+  na leitura da API, consistente com o valor real estar acima de
+  2^31 bytes). Extrapolando o crescimento observado (2,0→3,95→21,6→
+  195,8 MB, m=1→10→100→1000 — mais que linear, já que Fonte B é uma
+  linha por evento e o nº de eventos escala com `taxa*m`), m=10000
+  produziria um arquivo de ordem de 1,5–2 GB, e o pico de memória do
+  processo Python durante a geração/gravação seria proporcionalmente
+  maior — processo interrompido (`Stop-Process`) antes de completar,
+  arquivo parcial (400 KB, gravação incompleta) removido do disco de
+  scratch. Nenhuma otimização de armazenamento foi tentada (fora do
+  escopo desta tarefa, conforme instruído).
+
+  **Registrado explicitamente como LIMITE CONHECIDO, não resolvido:**
+  V3 NÃO rodou m=10000 por risco real de falta de memória (1,4 GB
+  livres no momento da interrupção) — não foi uma escolha de
+  conveniência, foi uma parada de segurança diante de um risco real de
+  OOM na máquina usada para esta verificação. O ponto E5 em m=10000
+  (onde a previsão caía mais, ≈0,61/0,66) permanece sem dado real até
+  que a questão de escala (agregar Fonte B por timestep, caminho
+  técnico já citado acima, ou rodar em máquina com mais memória
+  disponível) seja resolvida — fica registrado como lacuna conhecida
+  do diagnóstico V3, não como um desvio a investigar.
+
+  **E5 (descritivo) CONFIRMADO nos 4 níveis disponíveis** — comparação
+  com a aproximação normal `AUC≈Φ(d/(s√2))`, `d_A=138, s_A=√(12m)`,
+  `d_B=275, s_B=√(24m)`:
+
+  | m | AUC ΣeventosA prevista | medida | AUC nEventosB prevista | medida |
+  |---|---|---|---|---|
+  | 1 | ≈1,00 | 1,0000 | ≈1,00 | 1,0000 |
+  | 10 | ≈1,00 | 1,0000 | ≈1,00 | 1,0000 |
+  | 100 | ≈0,998 | 0,9975 | ≈1,00 | 1,0000 |
+  | 1000 | ≈0,81 | 0,8575 | ≈0,90 | 0,8771 |
+
+  Todos os 4 pontos caem dentro da tolerância ±0,08 (onde a previsão é
+  <0,97) fixada no registro prévio — a aproximação normal usada para
+  derivar E5 descreveu bem o comportamento real nos níveis testados.
+  m=10000 (onde a previsão caía mais, ≈0,61/0,66) não pôde ser
+  confirmado — pendência genuína, não um desvio a investigar, só dado
+  faltante por limite de memória da máquina usada nesta verificação.
+
+  **Leitura conjunta de V3:** confirma a previsão secundária do
+  registro prévio — a separabilidade só-contagem cai de forma suave e
+  previsível conforme m aumenta, mas só se aproxima da faixa 0,6-0,8
+  em m≈1000, não antes; m≈10³-10⁴ (a faixa onde a separabilidade ficaria
+  próxima do acaso) está fora do alcance do grid de produção atual tanto
+  por custo de armazenamento (confirmado empiricamente aqui: Fonte B
+  crescendo mais que linear com m) quanto, agora confirmado também, por
+  risco de memória na geração em si — a decisão sobre se/como explorar
+  essa escala (via agregação de Fonte B por timestep, caminho técnico já
+  registrado acima, ou outra abordagem) fica para o orientador.
+
 ## Estilo
 - Código Python com type hints
 - Docstrings estilo NumPy

@@ -28,7 +28,12 @@ internamente, junta os quatro blocos e separa o resultado em
 `"features"` (vetor de treino do M2) e `"metadados"` (identificação de
 janela + parâmetros de cenário + flag de auditoria `ambas_vazias`, nunca
 usada como feature — vazamento direto de rótulo, já que identifica
-`positiva_inativa` por construção).
+`positiva_inativa` por construção **quando
+`ParametrosPopulacionaisStub.superpor_trafego_fundo_positiva` está
+desligada (default, comportamento do v3/v4 sem o confundidor (b) — ver
+CLAUDE.md)**; com a flag ligada, `positiva_inativa` pode ter Fonte A/B
+não-vazias (vindas do tráfego de fundo superposto), então
+`ambas_vazias` deixa de identificar esse grupo por construção).
 
 **Convenção de NaN**: todas as estatísticas contínuas são `NaN` (não
 `0.0`, não um sentinela numérico) quando a fonte está vazia na janela ou
@@ -441,7 +446,11 @@ def montar_vetor_features_agregadas(caminho_arquivo: Path) -> dict[str, pd.DataF
           `contrato_ativado` + parâmetros de cenário
           (`COLUNAS_METADADO_CENARIO`) + `ambas_vazias` (flag de
           auditoria — `fonte_a_vazia & fonte_b_vazia`, identifica
-          `positiva_inativa` por construção; NUNCA em `"features"`).
+          `positiva_inativa` por construção só com o confundidor (b)
+          desligado — `superpor_trafego_fundo_positiva=False`, default,
+          comportamento do v3; com a flag ligada, `positiva_inativa` pode
+          ter `ambas_vazias=False` também, ver CLAUDE.md; NUNCA em
+          `"features"` em nenhum dos dois casos).
     """
     caminho_arquivo = Path(caminho_arquivo)
     carregado = carregar_arquivo(caminho_arquivo)

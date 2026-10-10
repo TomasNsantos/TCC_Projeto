@@ -201,3 +201,28 @@ def test_alpha_popularidade_positivo_finito_nao_levanta_erro() -> None:
     populacionais = ParametrosPopulacionaisStub(alpha_popularidade=1.0)
 
     assert populacionais.alpha_popularidade == 1.0
+
+
+# T7: superposicao de trafego de fundo na classe positiva (confundidor
+# (b), ver CLAUDE.md) -- validacao da dataclass.
+
+
+def test_superpor_trafego_fundo_positiva_default_false_nao_levanta_erro() -> None:
+    populacionais = ParametrosPopulacionaisStub()
+
+    assert populacionais.superpor_trafego_fundo_positiva is False
+
+
+def test_superpor_trafego_fundo_positiva_true_nao_levanta_erro() -> None:
+    populacionais = ParametrosPopulacionaisStub(superpor_trafego_fundo_positiva=True)
+
+    assert populacionais.superpor_trafego_fundo_positiva is True
+
+
+@pytest.mark.parametrize("valor_invalido", ["False", "True", 1, 0, 1.0, "", [], None])
+def test_superpor_trafego_fundo_positiva_nao_bool_levanta_typeerror(valor_invalido) -> None:
+    """A string "False" é truthy em Python (bool("False") == True) -- sem
+    isinstance(x, bool) explícito, esse valor passaria despercebido e
+    ativaria o mecanismo do confundidor (b) sem o usuário perceber."""
+    with pytest.raises(TypeError):
+        ParametrosPopulacionaisStub(superpor_trafego_fundo_positiva=valor_invalido)

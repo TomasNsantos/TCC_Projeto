@@ -778,3 +778,245 @@ def test_delta_t_zero_possuir_linha_deixa_de_ser_separador_perfeito_de_classe(
         f"acurácia do heurístico 'possui linha em A/B' = {acuracia:.4f} -- esperado < 1.0 após o fix "
         "(antes do fix, era exatamente 1.0 -- separador perfeito de classe em delta_t=0.0)"
     )
+
+
+# ---------------------------------------------------------------------------
+# T2-T7: superposição de tráfego de fundo na classe positiva (confundidor
+# (b), ver CLAUDE.md) -- testam o pipeline completo via
+# populacionais.superpor_trafego_fundo_positiva.
+# ---------------------------------------------------------------------------
+
+
+def test_superpor_trafego_fundo_com_taxas_zero_reproduz_saida_da_flag_desligada(
+    populacionais: ParametrosPopulacionaisStub, tmp_path
+) -> None:
+    """T2: flag=True com taxa_fonte_a=taxa_fonte_b=0.0 produz o MESMO
+    CONTEÚDO (valor a valor, assert_frame_equal) de flag=False -- fundo
+    com taxa zero é sempre vazio (rng.poisson(0)==0), e fundir com uma
+    tabela vazia é identidade (ver tests/test_fusao_trafego_fundo.py).
+
+    EXCETO as colunas seed_modelo/seed_fonte_b de metadados_janela: mesmo
+    com taxa=0, a flag ligada ainda chama `.spawn()` 3x sobre seed_modelo
+    (para derivar as seeds de fundo, que então nunca são de fato usadas
+    para gerar nenhum evento) -- isso muta o estado interno do
+    SeedSequence (n_children_spawned), que aparece no `repr()` gravado em
+    metadados_janela. Mesmo efeito colateral já documentado para
+    `candidato_alvo=None`/`alpha_popularidade` (CLAUDE.md, "Efeito
+    colateral no spawn_key") -- não é uma regressão desta mudança, é
+    consequência do mesmo padrão já aceito no projeto."""
+    stub_taxas_zero = ParametrosStubGeracao(tau_kendall=0.5, taxa_fonte_a=0.0, volume_medio_fonte_a=1000.0, taxa_fonte_b=0.0)
+    populacionais_flag_off = populacionais
+    populacionais_flag_on = ParametrosPopulacionaisStub(
+        n_agentes=populacionais.n_agentes, n_secoes=populacionais.n_secoes, n_candidatos=populacionais.n_candidatos,
+        superpor_trafego_fundo_positiva=True,
+    )
+
+    resultado_off = gerar_par_de_classes_real(
+        _PARAMS_ATIVA_CONTRATO, seed=1, n_janelas=10, populacionais=populacionais_flag_off, stub_geracao=stub_taxas_zero, diretorio_output=tmp_path / "off"
+    )
+    resultado_on = gerar_par_de_classes_real(
+        _PARAMS_ATIVA_CONTRATO, seed=1, n_janelas=10, populacionais=populacionais_flag_on, stub_geracao=stub_taxas_zero, diretorio_output=tmp_path / "on"
+    )
+
+    for tabela in ("fonte_a", "fonte_b", "fonte_c_secao", "fonte_c_municipio", "fonte_c_estado"):
+        df_off = pd.read_hdf(resultado_off["caminho_output"], tabela)
+        df_on = pd.read_hdf(resultado_on["caminho_output"], tabela)
+        pd.testing.assert_frame_equal(df_off, df_on)
+
+    colunas_metadados_sem_seed = ["window_id", "classe", "split", "contrato_ativado", "popularidade_alvo"]
+    metadados_off = pd.read_hdf(resultado_off["caminho_output"], "metadados_janela")
+    metadados_on = pd.read_hdf(resultado_on["caminho_output"], "metadados_janela")
+    pd.testing.assert_frame_equal(metadados_off[colunas_metadados_sem_seed], metadados_on[colunas_metadados_sem_seed])
+
+
+def test_superpor_trafego_fundo_nao_altera_negativa_nem_fonte_c_nem_metadados_positiva(
+    populacionais: ParametrosPopulacionaisStub, stub_geracao: ParametrosStubGeracao, tmp_path
+) -> None:
+    """T3: flag=True altera só fonte_a/fonte_b da classe POSITIVA -- classe
+    negativa, Fonte C (as 3 tabelas) e os metadados da positiva
+    (candidato_alvo via popularidade_alvo, contrato_ativado) permanecem
+    idênticos entre flag off/on, mesma seed."""
+    populacionais_flag_off = populacionais
+    populacionais_flag_on = ParametrosPopulacionaisStub(
+        n_agentes=populacionais.n_agentes, n_secoes=populacionais.n_secoes, n_candidatos=populacionais.n_candidatos,
+        superpor_trafego_fundo_positiva=True,
+    )
+
+    resultado_off = gerar_par_de_classes_real(
+        _PARAMS_ATIVA_CONTRATO, seed=5, n_janelas=10, populacionais=populacionais_flag_off, stub_geracao=stub_geracao, diretorio_output=tmp_path / "off"
+    )
+    resultado_on = gerar_par_de_classes_real(
+        _PARAMS_ATIVA_CONTRATO, seed=5, n_janelas=10, populacionais=populacionais_flag_on, stub_geracao=stub_geracao, diretorio_output=tmp_path / "on"
+    )
+
+    for tabela in ("fonte_c_secao", "fonte_c_municipio", "fonte_c_estado"):
+        df_off = pd.read_hdf(resultado_off["caminho_output"], tabela)
+        df_on = pd.read_hdf(resultado_on["caminho_output"], tabela)
+        pd.testing.assert_frame_equal(df_off, df_on)
+
+    # seed_modelo/seed_fonte_b excluidas: a flag ligada muta o estado
+    # interno do SeedSequence (spawn extra para derivar seeds de fundo),
+    # alterando o repr() gravado -- mesmo efeito colateral ja documentado
+    # para candidato_alvo=None/alpha_popularidade (ver T2 acima e CLAUDE.md).
+    colunas_metadados_sem_seed = ["window_id", "classe", "split", "contrato_ativado", "popularidade_alvo"]
+    metadados_off = pd.read_hdf(resultado_off["caminho_output"], "metadados_janela")
+    metadados_on = pd.read_hdf(resultado_on["caminho_output"], "metadados_janela")
+    pd.testing.assert_frame_equal(metadados_off[colunas_metadados_sem_seed], metadados_on[colunas_metadados_sem_seed])
+
+    fonte_a_off_negativa = pd.read_hdf(resultado_off["caminho_output"], "fonte_a")
+    fonte_a_on_negativa = pd.read_hdf(resultado_on["caminho_output"], "fonte_a")
+    pd.testing.assert_frame_equal(
+        fonte_a_off_negativa[fonte_a_off_negativa["classe"] == "negativa"].reset_index(drop=True),
+        fonte_a_on_negativa[fonte_a_on_negativa["classe"] == "negativa"].reset_index(drop=True),
+    )
+    fonte_b_off_negativa = pd.read_hdf(resultado_off["caminho_output"], "fonte_b")
+    fonte_b_on_negativa = pd.read_hdf(resultado_on["caminho_output"], "fonte_b")
+    pd.testing.assert_frame_equal(
+        fonte_b_off_negativa[fonte_b_off_negativa["classe"] == "negativa"].reset_index(drop=True),
+        fonte_b_on_negativa[fonte_b_on_negativa["classe"] == "negativa"].reset_index(drop=True),
+    )
+
+
+def test_superpor_trafego_fundo_positiva_inativa_tem_distribuicao_igual_a_negativa(
+    stub_geracao: ParametrosStubGeracao, tmp_path
+) -> None:
+    """T4 (ajuste 3 do usuário): usa recompensa=0.5 (não um valor que ative
+    quase toda janela) para garantir volume real de positiva_inativa --
+    assert explícito n_inativa>=100 antes de qualquer comparação
+    estatística, para falhar cedo e com mensagem clara se a config não
+    gerar massa suficiente, em vez do teste passar trivialmente vazio.
+
+    Com a flag ligada, janelas positiva_inativa recebem SÓ tráfego de
+    fundo (nenhum evento do CSC, que não ativou) -- mesma distribuição
+    de fonte_a/fonte_b das janelas negativas (mesmas taxa/volume/janela/
+    pi). Comparação via medianas (robustas a outliers) de nº de linhas de
+    fonte_a e fonte_b por janela, além de KS discreto sobre a contagem de
+    linhas de fonte_a por janela."""
+    from scipy.stats import ks_2samp
+
+    populacionais = ParametrosPopulacionaisStub(
+        n_agentes=100, n_secoes=4, n_candidatos=5, superpor_trafego_fundo_positiva=True,
+    )
+    params = {**_PARAMS_ATIVA_CONTRATO, "recompensa": 0.5}
+
+    resultado = gerar_par_de_classes_real(
+        params, seed=1, n_janelas=300, populacionais=populacionais, stub_geracao=stub_geracao, diretorio_output=tmp_path
+    )
+
+    metadados = pd.read_hdf(resultado["caminho_output"], "metadados_janela")
+    fonte_a = pd.read_hdf(resultado["caminho_output"], "fonte_a")
+
+    windows_inativa = set(metadados.loc[(metadados["classe"] == "positiva") & (metadados["contrato_ativado"] == 0.0), "window_id"])
+    windows_negativa = set(metadados.loc[metadados["classe"] == "negativa", "window_id"])
+
+    n_inativa = len(windows_inativa)
+    assert n_inativa >= 100, (
+        f"n_inativa={n_inativa} < 100 -- config não gerou massa suficiente de positiva_inativa para o teste "
+        "ser estatisticamente significativo (recompensa=0.5 deveria produzir boa parte das janelas inativas)."
+    )
+
+    contagem_a_inativa = fonte_a[(fonte_a["classe"] == "positiva") & (fonte_a["window_id"].isin(windows_inativa))].groupby("window_id").size()
+    contagem_a_negativa = fonte_a[(fonte_a["classe"] == "negativa") & (fonte_a["window_id"].isin(windows_negativa))].groupby("window_id").size()
+    contagem_a_inativa = contagem_a_inativa.reindex(list(windows_inativa), fill_value=0)
+    contagem_a_negativa = contagem_a_negativa.reindex(list(windows_negativa), fill_value=0)
+
+    mediana_inativa = contagem_a_inativa.median()
+    mediana_negativa = contagem_a_negativa.median()
+    assert abs(mediana_inativa - mediana_negativa) <= 1, (
+        f"mediana(nº linhas fonte_a, positiva_inativa)={mediana_inativa} muito diferente de "
+        f"mediana(nº linhas fonte_a, negativa)={mediana_negativa} -- deveriam ter a mesma distribuição"
+    )
+
+    estatistica, p_valor = ks_2samp(contagem_a_inativa, contagem_a_negativa)
+    assert p_valor > 0.01, f"KS rejeitou que positiva_inativa e negativa têm a mesma distribuição (p={p_valor}, D={estatistica})"
+
+
+def test_superpor_trafego_fundo_usa_mesmos_parametros_da_negativa(
+    populacionais: ParametrosPopulacionaisStub, stub_geracao: ParametrosStubGeracao, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T5: spy nas funções de tráfego de fundo -- confirma que a chamada
+    feita para o fundo da classe POSITIVA usa exatamente os mesmos
+    taxa/volume_medio/janela/pi que a chamada já feita para a classe
+    NEGATIVA (mesmo stub_geracao, mesmo params["delta_t"]/params["pi"]).
+
+    Duas referências distintas precisam de patch: `geracao.py` importa
+    `gerar_fonte_a_normal`/`gerar_fonte_b_normal` para o fundo da
+    positiva, mas a classe negativa chama essas mesmas funções através de
+    `gerar_cenario_normal` (`normal_mode/cenario.py`), que tem sua
+    PRÓPRIA referência importada -- um patch só em `geracao_module` não
+    capturaria as chamadas da negativa."""
+    import src.generator.normal_mode.cenario as cenario_normal_module
+    import src.pipeline.geracao as geracao_module
+
+    chamadas_fonte_a = []
+    chamadas_fonte_b = []
+
+    fonte_a_original = geracao_module.gerar_fonte_a_normal
+    fonte_b_original = geracao_module.gerar_fonte_b_normal
+
+    def _spy_fonte_a(janela, taxa, volume_medio, random_state=None, pi=0.0, random_state_pi=None):
+        chamadas_fonte_a.append({"janela": janela, "taxa": taxa, "volume_medio": volume_medio, "pi": pi})
+        return fonte_a_original(janela, taxa, volume_medio, random_state=random_state, pi=pi, random_state_pi=random_state_pi)
+
+    def _spy_fonte_b(janela, taxa, random_state=None):
+        chamadas_fonte_b.append({"janela": janela, "taxa": taxa})
+        return fonte_b_original(janela, taxa, random_state=random_state)
+
+    monkeypatch.setattr(geracao_module, "gerar_fonte_a_normal", _spy_fonte_a)
+    monkeypatch.setattr(geracao_module, "gerar_fonte_b_normal", _spy_fonte_b)
+    monkeypatch.setattr(cenario_normal_module, "gerar_fonte_a_normal", _spy_fonte_a)
+    monkeypatch.setattr(cenario_normal_module, "gerar_fonte_b_normal", _spy_fonte_b)
+
+    populacionais_flag_on = ParametrosPopulacionaisStub(
+        n_agentes=populacionais.n_agentes, n_secoes=populacionais.n_secoes, n_candidatos=populacionais.n_candidatos,
+        superpor_trafego_fundo_positiva=True,
+    )
+
+    gerar_par_de_classes_real(
+        _PARAMS_ATIVA_CONTRATO, seed=1, n_janelas=3, populacionais=populacionais_flag_on, stub_geracao=stub_geracao, diretorio_output=tmp_path
+    )
+
+    # 3 janelas positivas (fundo) + 3 negativas = 6 chamadas de cada fonte
+    assert len(chamadas_fonte_a) == 6
+    assert len(chamadas_fonte_b) == 6
+    for chamada in chamadas_fonte_a:
+        assert chamada["taxa"] == stub_geracao.taxa_fonte_a
+        assert chamada["volume_medio"] == stub_geracao.volume_medio_fonte_a
+        assert chamada["pi"] == _PARAMS_ATIVA_CONTRATO["pi"]
+    for chamada in chamadas_fonte_b:
+        assert chamada["taxa"] == stub_geracao.taxa_fonte_b
+    # mesma janela de fundo em todas as chamadas (positiva e negativa) --
+    # _janela_trafego_fundo(delta_t) é a mesma função para as duas classes.
+    janelas_usadas = {c["janela"] for c in chamadas_fonte_a} | {c["janela"] for c in chamadas_fonte_b}
+    assert len(janelas_usadas) == 1
+
+
+def test_superpor_trafego_fundo_reprodutibilidade_e_independencia_de_seeds(
+    populacionais: ParametrosPopulacionaisStub, stub_geracao: ParametrosStubGeracao, tmp_path
+) -> None:
+    """T6: mesma seed produz HDF5 idêntico (reprodutibilidade); seeds
+    novas (fundo A/pi/B da positiva) são independentes das já existentes
+    -- mudar só a seed de topo muda o conteúdo do fundo, não quebra."""
+    populacionais_flag_on = ParametrosPopulacionaisStub(
+        n_agentes=populacionais.n_agentes, n_secoes=populacionais.n_secoes, n_candidatos=populacionais.n_candidatos,
+        superpor_trafego_fundo_positiva=True,
+    )
+
+    resultado_1a = gerar_par_de_classes_real(
+        _PARAMS_ATIVA_CONTRATO, seed=10, n_janelas=5, populacionais=populacionais_flag_on, stub_geracao=stub_geracao, diretorio_output=tmp_path / "1a"
+    )
+    resultado_1b = gerar_par_de_classes_real(
+        _PARAMS_ATIVA_CONTRATO, seed=10, n_janelas=5, populacionais=populacionais_flag_on, stub_geracao=stub_geracao, diretorio_output=tmp_path / "1b"
+    )
+    resultado_2 = gerar_par_de_classes_real(
+        _PARAMS_ATIVA_CONTRATO, seed=11, n_janelas=5, populacionais=populacionais_flag_on, stub_geracao=stub_geracao, diretorio_output=tmp_path / "2"
+    )
+
+    for tabela in ("fonte_a", "fonte_b", "fonte_c_secao", "fonte_c_municipio", "fonte_c_estado", "metadados_janela"):
+        df_1a = pd.read_hdf(resultado_1a["caminho_output"], tabela)
+        df_1b = pd.read_hdf(resultado_1b["caminho_output"], tabela)
+        pd.testing.assert_frame_equal(df_1a, df_1b)
+
+    fonte_a_1 = pd.read_hdf(resultado_1a["caminho_output"], "fonte_a")
+    fonte_a_2 = pd.read_hdf(resultado_2["caminho_output"], "fonte_a")
+    assert not fonte_a_1.equals(fonte_a_2), "seeds de topo diferentes produziram fonte_a idêntica -- seeds novas não estão variando"
