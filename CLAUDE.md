@@ -2334,6 +2334,138 @@ que a Camada 3 (coordenação) está funcionando bem.
   demais pendências já registradas (placeholders de calibração, `g="pool"`
   fixo, heterogeneidade de apoio orgânico) continuam de pé.
 
+- **`scripts/gerar_dataset_producao_v4.py` criado, piloto rodado e
+  validado — geração completa (675 combinações) ainda NÃO rodada,
+  decisão do usuário sobre quando/onde rodar.** Fecha o loop deixado em
+  aberto na entrada anterior: liga as duas flags do v4
+  (`alpha_popularidade=ALPHA_POPULARIDADE_V4` — confundidor (a) — e
+  `superpor_trafego_fundo_positiva=True` — confundidor (b)) ao grid
+  completo de 675 combinações (5π×3Δt×3recompensa×3ρ×5seeds,
+  `config.SEEDS_PRODUCAO_V4`), mantendo `TAU_KENDALL`/placeholders de
+  Fonte A/B IDÊNTICOS ao v3 (nenhum parâmetro ajustado). Output em
+  diretório/manifesto NOVOS (`output/dataset_producao_v4/`,
+  `manifesto_producao_v4.db`, `mlflow_producao_v4.db`) — nunca
+  sobrescreve o v3.
+
+  **CLI via `argparse`, primeira vez no projeto** (nenhum script
+  v1/v2/v3 tinha argumentos de linha de comando):
+  `--n-jobs INT` **obrigatório, sem default** — força quem roda a
+  decidir com base no hardware real da máquina (sugestão no `--help`:
+  3, baseada em `cpu_count()=4` nesta máquina, não aplicada
+  automaticamente); `--retomar` (permite rodar sobre diretório
+  já-existente, reabrindo o `Manifesto` — a idempotência de
+  `orquestrar_paralelo`/`pendentes()` já cobre "pular arquivos
+  completos", nenhuma lógica nova precisou ser escrita para isso);
+  `--piloto` (grid reduzido de validação).
+
+  **Proteção dupla contra sobrescrever um dataset por engano:** (1) sem
+  `--retomar`, recusa rodar se o diretório já tiver `.h5`; (2) **com**
+  `--retomar`, compara `METADATA.json` existente (se houver) contra os
+  parâmetros desta execução — `git_commit`, `alpha_popularidade`,
+  `superpor_trafego_fundo_positiva`, `seeds`, resumo do `grid` — e
+  RECUSA (`SystemExit`, lista os campos divergentes) se qualquer um
+  diferir. `git_dirty`/`data_inicio` ficam de fora dessa comparação de
+  propósito (informativos, não afetam o conteúdo gerado — só
+  `git_dirty` sozinho divergindo não deve bloquear uma retomada
+  legítima). `METADATA.json` é a forma escolhida de registrar
+  `git_commit`/`git_dirty`/data — o schema do `Manifesto` (SQLite,
+  compartilhado com v1/v2/v3) não tem campos para isso e não recebeu
+  migração; `alpha_popularidade`/`superpor_trafego_fundo_positiva`/`seed`
+  já são cobertos automaticamente pelo MLflow (`orquestrar_paralelo` já
+  passa `vars(populacionais)` para `registrar_run_mlflow` em todo run,
+  sucesso ou falha), sem mudança nenhuma de código para isso.
+
+  **Pré-checagens ao iniciar:** espaço livre em disco (`shutil.disk_usage`,
+  recusa se `<12 GB` na produção completa, `<1 GB` no piloto) e RAM
+  livre (`psutil.virtual_memory().available`, só avisa — não bloqueia —
+  se `<2 GB`, já que RAM livre flutua e o pior caso de OOM já observado,
+  V3 m=10000 do confundidor (b), não se aplica a este script, que não
+  usa multiplicador de tráfego de fundo).
+
+  **`SetThreadExecutionState` (Windows, impede suspensão/hibernação
+  durante a geração):** `ES_CONTINUOUS | ES_SYSTEM_REQUIRED` logo antes
+  de `orquestrar_paralelo`, restaurado (`ES_CONTINUOUS` sozinho) num
+  `finally` — uma rodada de produção completa (~7,8-8,9h projetadas) não
+  deve ser interrompida por suspensão automática. No-op em qualquer
+  `sys.platform` diferente de `"win32"`.
+
+  **Piloto rodado de fato nesta sessão (8 combinações reais, não um
+  mock — `pi=[0.0,0.5] × Δt=[0.0,24.0] × recompensa=[0.5,1.5] × ρ=[0.5]
+  × seed=[1]`, `n_janelas_por_classe=1000`, `n_jobs=3`):**
+  ```
+  Espaço livre em disco: 204,4 GB (mínimo exigido: 1,0 GB) -- OK
+  RAM livre: 6,23 GB -- OK
+  [...]
+  Todos os 8 arquivos abrem corretamente, contagens de linhas conferem.
+  Confirmado: janelas positiva_inativa têm Fonte A/B NÃO vazias (efeito
+  do confundidor (b)).
+
+  Tempo total do piloto (8 combinações, n_jobs=3): 245,2s
+  Média por arquivo (tempo de parede, já com 3 workers): 30,7s
+  Projeção INDICATIVA para 675 arquivos -- cota superior: 5,75h; cota
+  inferior: 5,10h
+
+  Pico de RSS da árvore de processos: 1,19 GB (RAM livre no início:
+  6,23 GB)
+  ```
+
+  **Bug corrigido antes do commit — a fórmula original de projeção
+  dividia por `n_jobs` duas vezes, subestimando o tempo em ~3×.**
+  `duracao_total_s / n_combinacoes` já é tempo de PAREDE por arquivo sob
+  `n_jobs` workers rodando em paralelo (não um tempo serial por arquivo
+  que precisasse ser dividido de novo) — a versão original
+  (`média × 675 / n_jobs`) reaplicava o paralelismo sobre um número que
+  já o continha, produzindo 1,92h em vez do valor correto. Corrigido
+  para duas cotas (`calcular_projecao_piloto`,
+  `scripts/gerar_dataset_producao_v4.py`), nenhuma delas reaplicando
+  `n_jobs` sobre o tempo por arquivo diretamente: **cota superior**
+  (pior caso) = `(duracao_total_s / n_combinacoes) × 675`; **cota
+  inferior** (assume que o paralelismo em lotes maiores se comporta
+  igual ao do piloto, sem efeito de cauda do último lote parcial) =
+  `duracao_total_s / ceil(n_combinacoes / n_jobs) × 675 / n_jobs` — essa
+  normaliza pelo número de "rodadas" de workers que o piloto de fato
+  precisou (`ceil(8/3)=3` rodadas) antes de escalar para 675 arquivos.
+  Teste de regressão cobrindo os números reais medidos
+  (`test_calcular_projecao_piloto_usa_numeros_reais_medidos`,
+  `tests/test_gerar_dataset_producao_v4.py`).
+
+  **Leitura correta, com os números medidos:** 245,2s para 8 arquivos
+  com 3 workers projeta **≈5,75h (cota superior) a ≈5,10h (cota
+  inferior)** para 675 arquivos — abaixo da projeção estática já
+  registrada acima (≈7,5h sem a flag (b), ≈8,4h com), mas na MESMA ORDEM
+  de grandeza (diferente da leitura anterior, incorreta, que comparava
+  1,92h contra ≈8,4h como se fossem ordens de grandeza diferentes). A
+  projeção estática permanece a referência mais conservadora para
+  planejar a execução completa — o piloto cobre só 8 das 675 combinações
+  (**π∈{0,75;0,9;0,95} e ρ∈{0,0;1,0} ausentes**), 1 seed, e **o tempo
+  por célula (Δt × recompensa) pedido no plano não foi impresso** —
+  só o tempo total agregado do lote; pendência registrada, não
+  resolvida nesta correção (rodar novamente o piloto para capturar essa
+  granularidade fica para quando a execução completa for de fato
+  planejada, não antes). RAM: pico de RSS (1,19 GB) bem abaixo da RAM
+  livre no início (6,23 GB) nesta amostra pequena — não é garantia de
+  que a execução completa (675 arquivos, múltiplos workers por mais
+  tempo) não aproxime mais do limite; monitorar RAM durante a execução
+  completa continua recomendado.
+
+  **Teste automatizado** (`tests/test_gerar_dataset_producao_v4.py`, 11
+  testes) — nunca gera as 675 combinações de produção, só conta
+  (`expandir_grade`) e roda o grid do PILOTO de fato com
+  `n_janelas_por_classe=20` (não 1000) via `rodar_grade` isolado, mais
+  testes unitários da lógica de recusa (`--retomar`/`METADATA.json`
+  divergente/compatível/ausente) e da fórmula de projeção corrigida.
+  Suíte completa: 324/324 passando (313 anteriores + 11 novos).
+
+  **Geração completa (675 combinações) NÃO rodada por esta tarefa —
+  comando exato para rodar em terminal separado, quando decidido:**
+  ```
+  python -m scripts.gerar_dataset_producao_v4 --n-jobs 3
+  ```
+  (ajustar `--n-jobs` conforme o hardware real da máquina de execução;
+  ver as projeções de tempo acima — estática ≈7,5-8,4h e piloto
+  indicativo ≈5,10-5,75h — para planejamento). Nenhum nome/e-mail de
+  orientador.
+
 ## Estilo
 - Código Python com type hints
 - Docstrings estilo NumPy
