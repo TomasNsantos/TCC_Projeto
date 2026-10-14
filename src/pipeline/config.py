@@ -87,6 +87,35 @@ idêntico ao de antes desta tarefa, sem regressão. A classe positiva (Fase
 `aplicar_batching`, `layer2_copula.gerar_fonte_b`) não é afetada em
 nenhum caso — usa `params["delta_t"]` diretamente, sem alteração."""
 
+SEEDS_PRODUCAO_V4: list[int] = [1, 2, 3, 4, 5]
+"""Seeds de topo do grid fatorial principal do v4 — retomada do valor
+original do PLANO (5 seeds), não uma nova decisão de design: o v3 foi
+gerado com só 2 (`scripts/gerar_dataset_producao_v3.py::SEEDS_PRODUCAO`),
+uma redução prática registrada como pendência em aberto no CLAUDE.md ("2
+seeds em vez de 5"). Esta constante não existe em `config.py` por acaso —
+`GradeFatorial.seeds`/`expandir_grade`/`run_id`/`derivar_seeds` já são
+genéricos sobre o tamanho da lista (confirmado por auditoria antes desta
+tarefa: nenhum consumidor do pipeline assume exatamente 2 seeds) — isto é
+só a fonte única de verdade que um futuro script de geração v4 deve
+referenciar, mesmo espírito de `K_RESULTADO_ALVO`/`ALPHA_POPULARIDADE_V4`/
+`JANELA_TRAFEGO_FUNDO_QUANDO_DELTA_T_ZERO`.
+
+**As seeds DE TOPO 1 e 2 são os mesmos valores inteiros usados no v3**
+(mesma raiz de `np.random.SeedSequence`, mesmo `derivar_seeds`) — **mas
+isso não significa que uma geração v4 com essas seeds reproduza o v3
+arquivo a arquivo**: o v4 roda com `alpha_popularidade=1.0` (confundidor
+(a)) e `superpor_trafego_fundo_positiva=True` (confundidor (b)) LIGADOS,
+e são justamente essas duas flags LIGADAS que mudam o conteúdo gerado em
+relação ao v3 — com as duas flags desligadas o código reproduz o v3
+tabela a tabela (já verificado em V1, ver CLAUDE.md). Só os valores
+inteiros de seed coincidem; o dataset resultante de uma eventual rodada
+v4 (com as flags ligadas) não é comparável linha a linha com
+`output/dataset_producao_v3/`. 3 seeds novas (3, 4, 5) estendem o grid
+além do que o v3 cobriu.
+
+Não é um eixo do `GradeFatorial` em si — `seeds: list[int]` já aceita
+qualquer lista; esta constante só fixa QUAL lista usar para o v4."""
+
 ALPHA_POPULARIDADE_V4: float = 1.0
 """Concentração (α) da Dirichlet(α·1_n) usada para sortear
 `ElectionModel.pesos_popularidade` por janela — mecanismo do confundidor

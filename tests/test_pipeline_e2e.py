@@ -195,3 +195,43 @@ def test_pipeline_completo_config_ate_mlflow(
         )
 
     manifesto.close()
+
+
+def test_pipeline_completo_com_5_seeds(
+    populacionais: ParametrosPopulacionaisStub,
+    stub_geracao: ParametrosStubGeracao,
+    tmp_path,
+) -> None:
+    """Grid do v4 usa 5 seeds em vez de 2 (ver CLAUDE.md,
+    `config.SEEDS_PRODUCAO_V4`) -- confirma que `orquestrar_paralelo` com
+    o gerador REAL funciona de ponta a ponta sob 5 seeds, sem tocar na
+    fixture `grade_principal`/`grade_extra` nem no teste acima (que
+    continuam exercitando a mecânica multi-grade com 4+2 seeds,
+    inalterados)."""
+    configurar_mlflow(tmp_path / "mlflow.db")
+    diretorio_hdf5 = tmp_path / "hdf5"
+    manifesto = Manifesto(str(tmp_path / "manifesto.sqlite"))
+
+    grade_5_seeds = GradeFatorial(
+        g=["pool"], pi=[0.0], delta_t=[_DELTA_T], recompensa=[_RECOMPENSA], rho=[0.3], beta=[1], seeds=[1, 2, 3, 4, 5]
+    )
+
+    gerador_real = criar_gerador_real(populacionais, stub_geracao, diretorio_hdf5)
+    orquestrar_paralelo(grade_5_seeds, stub_geracao, populacionais, _N_JANELAS_POR_CLASSE, manifesto, gerador_real, n_jobs=2)
+
+    run_ids_esperados = _run_ids_da_grade(grade_5_seeds)
+    assert len(run_ids_esperados) == 5
+    assert len(set(run_ids_esperados)) == 5, "run_ids das 5 seeds colidiram"
+
+    assert manifesto.pendentes() == []
+    for rid in run_ids_esperados:
+        linha = manifesto.obter(rid)
+        assert linha is not None, f"run_id {rid} não registrado no manifesto"
+        assert linha["status"] == "success", f"run_id {rid} não terminou success: {linha}"
+
+        caminho = linha["caminho_output"]
+        assert Path(caminho).exists(), f"HDF5 de {rid} não existe em disco: {caminho}"
+        metadados = pd.read_hdf(caminho, "metadados_janela")
+        assert len(metadados) == 2 * _N_JANELAS_POR_CLASSE  # positiva + negativa
+
+    manifesto.close()

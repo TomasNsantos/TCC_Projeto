@@ -2214,6 +2214,126 @@ que a Camada 3 (coordenação) está funcionando bem.
   essa escala (via agregação de Fonte B por timestep, caminho técnico já
   registrado acima, ou outra abordagem) fica para o orientador.
 
+- **Grid do v4 com 5 seeds (hoje 2) — preparação de configuração,
+  nenhum dataset gerado nesta tarefa.** Endereça o item "2 seeds em vez
+  de 5" já registrado como pendência em aberto (entrada "Bug corrigido
+  (2026-09-17)" e síntese de M2, acima). `SEEDS_PRODUCAO_V4: list[int] =
+  [1, 2, 3, 4, 5]` (`src/pipeline/config.py`, ao lado de
+  `ALPHA_POPULARIDADE_V4`) é a fonte única de verdade para um futuro
+  script `gerar_dataset_producao_v4.py` referenciar — retomada do valor
+  original do PLANO (5 seeds), não uma nova decisão de design (os
+  próprios comentários de `scripts/benchmark_geracao.py`/
+  `benchmark_m3_custo.py` já citavam "5(seeds)" na contagem teórica do
+  grid, mesmo nunca tendo sido usado na geração real). Nenhuma mudança em
+  `GradeFatorial`/`expandir_grade`/`run_id`/`derivar_seeds` — já genéricos
+  sobre o tamanho de `seeds`.
+
+  **As seeds DE TOPO 1 e 2 são os mesmos valores inteiros do v3, mas uma
+  eventual geração v4 NÃO reproduz o v3 arquivo a arquivo** — o v4 roda
+  com `alpha_popularidade=1.0` (confundidor (a)) e
+  `superpor_trafego_fundo_positiva=True` (confundidor (b)) LIGADOS, e são
+  justamente essas duas flags LIGADAS que mudam o conteúdo gerado em
+  relação ao v3 — com as duas flags desligadas o código reproduz o v3
+  tabela a tabela (já verificado em V1, ver as duas entradas acima). Só
+  os valores inteiros de seed coincidem, não o dataset resultante.
+
+  **Metodologia de auditoria, verificável por outra pessoa (não só "nada
+  quebra" afirmado):** grep dos padrões `"[1, 2]"`, `"seeds="`,
+  `"len(seeds)"`, `"== 2"` (e variantes `seed == 1`/`seed == 2`/`seed in
+  (1, 2)`), recursivo em todo o repositório (`*.py`), com cada match
+  inspecionado individualmente (o padrão `"== 2"` sozinho é ruidoso —
+  bate com qualquer asserção numérica sem relação a seed). Complementada
+  por um agente Explore independente cobrindo os mesmos arquivos — os
+  dois levantamentos convergem. Resultado, por categoria:
+  - **Sem nenhum match em `src/`** — `GradeFatorial`/`expandir_grade`/
+    `derivar_seeds`/`run_id`/`loader.py`/`binning.py`/`cusum.py`/
+    `m2_xgboost.py` não contêm nenhum literal `1`/`2` ligado a seed, nem
+    checagem `==`/`nunique` sobre contagem de seeds.
+  - **Scripts históricos de geração** (`SEEDS_PRODUCAO`/`SEEDS_VALIDACAO`
+    hard-coded `[1, 2]`, não re-executados, não tocados por esta
+    tarefa): `scripts/gerar_dataset_producao_v1.py`, `_v2.py`, `_v3.py`,
+    `scripts/gerar_dataset_validacao_pipeline.py`.
+  - **Scripts de EDA/relatório** (texto/amostra fixa, cosmético, não
+    lógica): `scripts/eda/eda_dataset_producao_v2.py`,
+    `scripts/eda/relatorio_visual_dataset_v3.py`.
+  - **Testes com `== 2`/`seeds=[1,2]`** (tamanho de fixture ou valor
+    numérico sem relação a seed, inspecionados individualmente, nenhum é
+    checagem de contagem de seeds): `tests/test_pipeline_config.py`,
+    `tests/test_pipeline_runner.py`, `tests/test_pipeline_e2e.py`
+    (`seeds=[1,2,3,4]`/`[1,2]`, mecânica de encaixe —
+    `test_pipeline_completo_com_5_seeds`, nova, roda 5 seeds de ponta a
+    ponta sem editar essas fixtures), `tests/test_pipeline_loader.py`
+    (`SeedSequence(i) for i in range(N)`, RNG interno por janela, não o
+    eixo `GradeFatorial.seeds`), `tests/test_pipeline_binning.py`
+    (`test_referencia_poola_seeds_dentro_da_mesma_combinacao`, 2 seeds
+    sintéticas como exemplo mínimo — generaliza trivialmente, agora com
+    variante explícita de 5 seeds,
+    `test_referencia_poola_5_seeds_dentro_da_mesma_combinacao`),
+    `tests/test_pipeline_geracao.py`/`test_fusao_trafego_fundo.py`/
+    `test_pipeline_m2_xgboost.py`/`test_pipeline_cusum.py`/
+    `test_pipeline_storage.py`/`test_pipeline_tracking.py` (valores
+    numéricos coincidentemente iguais a 2 — contagem de linhas, matriz
+    de confusão, timesteps — sem relação com o eixo seeds).
+
+  **O pitfall de merge por `(classe, window_id)` sem seed/arquivo no
+  join key (já documentado 3× acima neste arquivo) está estruturalmente
+  prevenido no código atual, não dependente de quantas seeds existem:**
+  `loader.carregar_arquivo` faz o join DENTRO do loop por arquivo (nunca
+  entre arquivos concatenados); `binning.bin_janelas` levanta
+  `ValueError` explícito se `(classe, window_id)` vier duplicado —
+  recusa processar dados concatenados sem desambiguação (agora com
+  variante de teste simulando 5 "arquivos"/seeds,
+  `test_bin_janelas_window_id_duplicado_entre_5_seeds_simuladas_levanta_erro`,
+  além da já existente simulando 2);
+  `m2_xgboost.carregar_dataset_m2` usa alinhamento POSICIONAL (não
+  merge) entre `features`/`metadados`, com `ValueError` explícito se a
+  checagem de alinhamento falhar. `binning.calcular_referencia_negativa_treino`/
+  `cusum.calcular_metricas_m1` agrupam por `_COLUNAS_COMBINACAO`/
+  `(delta_t, recompensa, pi)` — seed NUNCA entra no agrupamento, de
+  propósito ("poolando as seeds disponíveis") — 5 seeds só aumentam
+  `n_janelas` da referência, sem quebrar nada.
+
+  **Coerência de diretório M1/M2/EDA com um v4 futuro, confirmada por
+  leitura direta (não assumida):** todo script que faz `glob("*.h5")`
+  usa uma constante de diretório PRÓPRIA e distinta
+  (`scripts/m1_cusum_grid_completo.py`,
+  `scripts/features_agregadas_grid_completo.py`,
+  `scripts/eda/relatorio_visual_m1_cusum.py`: `.../dataset_producao_v3`;
+  `scripts/gerar_dataset_producao_v1.py`: `.../v1`;
+  `scripts/gerar_dataset_producao_v2.py`: `.../v2`) — `Path(...).glob("*.h5")`
+  só lista arquivos DENTRO do diretório apontado, nunca num diretório
+  irmão. Um futuro `output/dataset_producao_v4/` não é alcançado por
+  nenhum glob existente apontando para `v3`. **v4 deve usar diretório e
+  manifesto NOVOS** (`run_id` não inclui parâmetros populacionais —
+  nunca reutilizar o diretório/manifesto do v3).
+
+  **Projeção de tamanho/tempo (só leitura, nenhum dataset gerado),
+  grid de referência S2 = 5(π) × 3(Δt) × 3(recompensa) × 3(ρ) × 5(seeds)
+  = 675 combinações, g=["pool"], β=1:**
+  - Mediana por arquivo no v3 (`output/dataset_producao_v3/`, 270
+    arquivos): 14,3 MB.
+  - Projeção v4 (675 arquivos): **9,7 GB** (+30% margem: 12,6 GB).
+  - Espaço livre no disco onde fica `output/`: **191 GB** — folga ampla,
+    sem alerta.
+  - Tempo: `os.cpu_count()=4` nesta máquina → `n_jobs=3`
+    (`max(1, os.cpu_count() - 1)`, default de `orquestrar_paralelo`).
+    A ~60ms/janela/worker (2000 janelas/combinação: 1000/classe × 2
+    classes): tempo serial total ≈ 22,5h (675 combinações); paralelo
+    (n_jobs=3) ≈ **7,5h sem a flag do confundidor (b)** — consistente
+    com a medição real de produção do v3 já registrada acima (~1h/90
+    combinações, mesma ordem de grandeza por combinação). **Com
+    `superpor_trafego_fundo_positiva=True`:** overhead já medido no V2
+    do confundidor (b) (+4,1% a +19,0%, média +11,5%) aplicado sobre as
+    7,5h → **≈8,4h** (faixa ≈7,8h a ≈8,9h) — não um número novo, é o
+    mesmo overhead já medido, propagado para esta projeção de 675
+    arquivos.
+
+  Status: decisão do autor, infraestrutura de configuração preparada —
+  nenhum dataset v4 gerado por esta tarefa, nenhum script
+  `gerar_dataset_producao_v4.py` criado (fica para tarefa futura). As
+  demais pendências já registradas (placeholders de calibração, `g="pool"`
+  fixo, heterogeneidade de apoio orgânico) continuam de pé.
+
 ## Estilo
 - Código Python com type hints
 - Docstrings estilo NumPy

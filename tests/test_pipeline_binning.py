@@ -352,6 +352,53 @@ def test_referencia_poola_seeds_dentro_da_mesma_combinacao() -> None:
     assert referencia.iloc[0]["media_a"] == pytest.approx(5.0)
 
 
+def test_referencia_poola_5_seeds_dentro_da_mesma_combinacao() -> None:
+    """Mesma garantia do teste acima, com 5 seeds (grid do v4, ver
+    CLAUDE.md) em vez de 2 -- confirma que o pooling não assume
+    implicitamente exatamente 2 seeds."""
+    binado = _binado_sintetico(
+        [
+            {
+                "classe": "negativa",
+                "split": "train",
+                "window_id": 0,
+                "timestep": 0,
+                "contagem_a": contagem,
+                "contagem_b": 0,
+                "seed": seed,
+            }
+            for seed, contagem in zip([1, 2, 3, 4, 5], [2, 4, 6, 8, 10])
+        ]
+    )
+
+    referencia = calcular_referencia_negativa_treino(binado)
+
+    assert len(referencia) == 1  # uma única linha, as 5 seeds pooladas
+    assert referencia.iloc[0]["n_janelas"] == 5
+    assert referencia.iloc[0]["media_a"] == pytest.approx(6.0)
+
+
+def test_bin_janelas_window_id_duplicado_entre_5_seeds_simuladas_levanta_erro() -> None:
+    """Variante de test_bin_janelas_window_id_duplicado_na_mesma_classe_levanta_erro
+    com 5 "arquivos"/seeds simuladas (não 2) reutilizando o mesmo
+    window_id -- confirma que a guarda contra concatenação sem
+    desambiguação continua disparando independente de quantas
+    seeds/arquivos estão envolvidos (grid do v4, ver CLAUDE.md)."""
+    fonte_a = pd.DataFrame({"classe": pd.Series(dtype=object), "window_id": pd.Series(dtype=int), "timestep": pd.Series(dtype=int), "n_eventos": pd.Series(dtype=int)})
+    fonte_b = pd.DataFrame({"classe": pd.Series(dtype=object), "window_id": pd.Series(dtype=int), "timestamp": pd.Series(dtype=float)})
+    metadados_5_seeds_concatenadas = _metadados_sinteticos(
+        [
+            # mesmo (classe, window_id)=("negativa", 0) em "arquivos" de 5 seeds
+            # diferentes -- window_id reinicia em 0 por arquivo, por design.
+            {"classe": "negativa", "window_id": 0, "delta_t": 2.0, "split": "train", "seed": seed}
+            for seed in [1, 2, 3, 4, 5]
+        ]
+    )
+
+    with pytest.raises(ValueError, match="duplicado"):
+        bin_janelas(fonte_a, fonte_b, metadados_5_seeds_concatenadas)
+
+
 @pytest.mark.skipif(not _V3_DISPONIVEL, reason="output/dataset_producao_v3/ não encontrado neste ambiente")
 def test_referencia_calculavel_para_combinacao_delta_t_zero_do_v3() -> None:
     """Requisito explícito: a referência deve ser calculável para

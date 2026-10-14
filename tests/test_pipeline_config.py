@@ -10,6 +10,7 @@ from src.pipeline.config import (
     ParametrosPopulacionaisStub,
     ParametrosStubGeracao,
     RobustezBeta,
+    SEEDS_PRODUCAO_V4,
     _N_SECOES_DEFAULT,
     derivar_seeds,
     expandir_grade,
@@ -226,3 +227,57 @@ def test_superpor_trafego_fundo_positiva_nao_bool_levanta_typeerror(valor_invali
     ativaria o mecanismo do confundidor (b) sem o usuário perceber."""
     with pytest.raises(TypeError):
         ParametrosPopulacionaisStub(superpor_trafego_fundo_positiva=valor_invalido)
+
+
+# T1/T3: grid do v4 com 5 seeds (hoje 2) -- ver CLAUDE.md. Auditoria prévia
+# confirmou que expandir_grade/run_id/derivar_seeds já são genéricos sobre
+# len(seeds); estes testes são a garantia direta e nomeada disso para o
+# grid de referência do v4 (S2), não uma correção de bug.
+
+
+def _grade_v4_referencia() -> GradeFatorial:
+    """Grid de referência do v4 (S2 do plano) -- só para teste, não gera
+    nenhum dataset. 5(pi) x 3(delta_t) x 3(recompensa) x 3(rho) x
+    5(seeds) = 675 combinações."""
+    return GradeFatorial(
+        g=["pool"],
+        pi=[0.0, 0.5, 0.75, 0.9, 0.95],
+        delta_t=[0.0, 2.0, 24.0],
+        recompensa=[0.5, 1.0, 1.5],
+        rho=[0.0, 0.5, 1.0],
+        beta=[1],
+        seeds=SEEDS_PRODUCAO_V4,
+    )
+
+
+def test_grid_v4_com_5_seeds_expande_para_675_combinacoes_run_ids_unicos() -> None:
+    grade = _grade_v4_referencia()
+
+    combinacoes = expandir_grade(grade)
+
+    assert len(combinacoes) == 675
+    run_ids = {run_id({k: v for k, v in c.items() if k != "seed"}, c["seed"]) for c in combinacoes}
+    assert len(run_ids) == 675  # nenhum run_id duplicado entre as 675 combinações
+
+    # para cada combinação dos 4 eixos não-seed, as 5 seeds devem aparecer
+    # juntas -- não uma seed "perdida" ou um eixo cruzando errado com seed.
+    agrupado: dict[tuple, set[int]] = {}
+    for c in combinacoes:
+        chave = (c["g"], c["pi"], c["delta_t"], c["recompensa"], c["rho"])
+        agrupado.setdefault(chave, set()).add(c["seed"])
+
+    assert len(agrupado) == 135  # 5 x 3 x 3 x 3 combinações dos eixos não-seed
+    assert all(seeds == set(SEEDS_PRODUCAO_V4) for seeds in agrupado.values())
+
+
+def test_run_id_e_unico_para_as_5_seeds_de_uma_mesma_combinacao() -> None:
+    """Checagem direta e nomeada: as 5 seeds de uma mesma combinação dos
+    outros eixos produzem 5 run_ids distintos -- já implícito no teste
+    acima (via o set de 675), mas aqui isolado para a garantia específica
+    que importa para o grid do v4 (nenhuma colisão de run_id entre
+    réplicas da mesma combinação)."""
+    params = {"g": "pool", "pi": 0.5, "delta_t": 2.0, "recompensa": 1.0, "rho": 0.5, "beta": 1}
+
+    run_ids = {run_id(params, seed) for seed in SEEDS_PRODUCAO_V4}
+
+    assert len(run_ids) == len(SEEDS_PRODUCAO_V4)
