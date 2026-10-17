@@ -1,7 +1,25 @@
 r"""Camada agregada de features (Semana 9-10, Dia 4-5, PLANO §5.3.1) — roda
-`montar_vetor_features_agregadas` sobre o grid completo do dataset de
-produção v3 (270 arquivos, `output/dataset_producao_v3/`), mede o tempo
-real e salva o resultado para uso futuro do M2 (XGBoost+SHAP).
+`montar_vetor_features_agregadas` sobre o grid completo de um dataset de
+produção (`--diretorio-entrada`, obrigatório — sem default para v3 nem
+v4), mede o tempo real e salva o resultado para uso futuro do M2
+(XGBoost+SHAP).
+
+**Parametrizado (antes: `DIRETORIO_V3` fixo)** — o diretório de saída é
+derivado do nome do diretório de entrada: `.../dataset_producao_v3` →
+`output/features_agregadas_v3/`, `.../dataset_producao_v4` →
+`output/features_agregadas_v4/` (mesma convenção já usada manualmente
+antes desta tarefa, agora automática). Reprodutibilidade do v3
+preservada passando `--diretorio-entrada output/dataset_producao_v3`
+explicitamente — não é mais o comportamento padrão sem argumento.
+
+**Duas proteções distintas contra sobrescrita, não uma só:** (1) a de
+ENTRADA — `--diretorio-entrada` é obrigatório, sem default, então v3/v4
+nunca são lidos por acaso; (2) a de SAÍDA — `--sobrescrever` (flag,
+default desligada) é exigida para sobrescrever `features.parquet`/
+`metadados.parquet` já existentes no diretório de saída derivado; sem
+ela, o script recusa (`SystemExit`) ANTES de processar qualquer `.h5`
+(checagem no início de `main`, não no fim — evita perder ~70min de
+processamento só para descobrir, ao salvar, que não pode).
 
 **Processamento arquivo por arquivo**, mesmo padrão de
 `scripts/m1_cusum_grid_completo.py` — `montar_vetor_features_agregadas`
@@ -36,6 +54,8 @@ Uso (a partir da raiz do projeto, para `import src....` resolver):
 
 from __future__ import annotations
 
+import argparse
+import re
 import time
 from pathlib import Path
 
@@ -44,8 +64,18 @@ import pandas as pd
 
 from src.pipeline.features_agregadas import montar_vetor_features_agregadas
 
-DIRETORIO_V3 = Path("output/dataset_producao_v3")
-DIRETORIO_SAIDA = Path("output/features_agregadas_v3")
+_PADRAO_SUFIXO_VERSAO = re.compile(r"dataset_producao_(.+)$")
+
+
+def _diretorio_saida_para(diretorio_entrada: Path) -> Path:
+    """Deriva `output/features_agregadas_{sufixo}/` a partir do nome do
+    diretório de entrada (`.../dataset_producao_v3` -> `.../features_agregadas_v3`)
+    -- mesma convenção já usada manualmente para o v3, agora automática.
+    Se o nome não bater com o padrão esperado, usa o nome completo do
+    diretório como sufixo (sem adivinhar, só refletindo o que foi dado)."""
+    m = _PADRAO_SUFIXO_VERSAO.search(diretorio_entrada.name)
+    sufixo = m.group(1) if m else diretorio_entrada.name
+    return Path(f"output/features_agregadas_{sufixo}")
 
 _COLUNAS_COMBINACAO_CENARIO = ("beta", "delta_t", "g", "pi", "recompensa", "rho", "seed")
 """Mesmas colunas de `loader.COLUNAS_METADADO_CENARIO` -- usadas aqui só
@@ -138,13 +168,30 @@ def _checar_iet_consistente(features: pd.DataFrame, prefixo: str, colunas_iet: t
             )
 
 
-def main() -> None:
+def main(diretorio_entrada: Path, sobrescrever: bool = False) -> None:
     t_inicio = time.perf_counter()
+    diretorio_saida = _diretorio_saida_para(diretorio_entrada)
 
-    print("=== Camada agregada de features (Dia 4-5) sobre o grid completo do dataset v3 ===")
+    print(f"=== Camada agregada de features (Dia 4-5) sobre {diretorio_entrada} ===")
+    print(f"Saída: {diretorio_saida}")
     print()
 
-    caminhos = sorted(DIRETORIO_V3.glob("*.h5"))
+    # Checagem de sobrescrita ANTES de qualquer processamento -- recusar
+    # só depois de ~70min (v4 completo) de extração seria um desperdício
+    # grave de tempo para descobrir que o script não pode salvar o
+    # resultado. Checa os DOIS arquivos de saída, não só features.parquet.
+    caminho_features = diretorio_saida / "features.parquet"
+    caminho_metadados = diretorio_saida / "metadados.parquet"
+    if not sobrescrever and (caminho_features.exists() or caminho_metadados.exists()):
+        existente = caminho_features if caminho_features.exists() else caminho_metadados
+        raise SystemExit(
+            f"{existente} já existe -- recusando sobrescrever sem --sobrescrever. "
+            "Use --sobrescrever para permitir, ou aponte para outro diretório de entrada."
+        )
+
+    caminhos = sorted(diretorio_entrada.glob("*.h5"))
+    if not caminhos:
+        raise SystemExit(f"Nenhum arquivo .h5 encontrado em {diretorio_entrada} -- verifique o caminho.")
     print(f"Processando {len(caminhos)} arquivos, um por vez (montar_vetor_features_agregadas)...")
 
     t0 = time.perf_counter()
@@ -188,11 +235,9 @@ def main() -> None:
     print(f"  contagem por grupo:\n{contagem_por_grupo.to_string()}")
     print()
 
-    DIRETORIO_SAIDA.mkdir(parents=True, exist_ok=True)
-    caminho_features = DIRETORIO_SAIDA / "features.parquet"
-    caminho_metadados = DIRETORIO_SAIDA / "metadados.parquet"
+    diretorio_saida.mkdir(parents=True, exist_ok=True)
 
-    print(f"Salvando em {DIRETORIO_SAIDA}/ ...")
+    print(f"Salvando em {diretorio_saida}/ ...")
     t0 = time.perf_counter()
     features.to_parquet(caminho_features, index=False)
     metadados.to_parquet(caminho_metadados, index=False)
@@ -222,5 +267,23 @@ def main() -> None:
         print(features.head().to_string(index=False))
 
 
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--diretorio-entrada",
+        required=True,
+        help="Diretório com os .h5 de um dataset de produção (ex. output/dataset_producao_v4) -- "
+        "sem default, para nunca reusar v3/v4 por engano.",
+    )
+    parser.add_argument(
+        "--sobrescrever",
+        action="store_true",
+        help="Permite sobrescrever features.parquet/metadados.parquet já existentes no diretório "
+        "de saída derivado. Sem esta flag, o script recusa (antes de processar qualquer .h5).",
+    )
+    return parser.parse_args(argv)
+
+
 if __name__ == "__main__":
-    main()
+    args = _parse_args()
+    main(Path(args.diretorio_entrada), sobrescrever=args.sobrescrever)

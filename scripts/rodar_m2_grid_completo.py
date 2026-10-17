@@ -1,19 +1,28 @@
 r"""M2 (XGBoost+SHAP), Dia 6 — treino real no grid completo (378.000
-linhas de treino), métricas estratificadas em test, e SHAP nas duas
-visões (agregado + por_pi). Etapa 8a do plano aprovado — modelo COMPLETO,
-todas as features (a Etapa 8b, condicional, fica para depois, disparada
-por leitura humana do ranking produzido aqui, não decidida neste script).
+linhas de treino, no v3), métricas estratificadas em test, e SHAP nas
+duas visões (agregado + por_pi). Etapa 8a do plano aprovado — modelo
+COMPLETO, todas as features (a Etapa 8b, condicional, fica para depois,
+disparada por leitura humana do ranking produzido aqui, não decidida
+neste script).
 
 Gate de tempo já cumprido no Prompt 2 (`scripts/medir_tempo_m2_amostra.py`,
 commit `3bbf2e0`): projeção de 25,5s para o treino completo, bem abaixo
 do teto de 1h — este script roda o treino de verdade, não uma amostra.
 
+**Parametrizado (antes: `DIRETORIO_FEATURES_V3` fixo)** —
+`--diretorio-entrada` aponta para o diretório de FEATURES já extraído
+(`output/features_agregadas_v3` ou `_v4`, saída de
+`features_agregadas_grid_completo.py`), não para os `.h5` brutos — este
+script lê `features.parquet`/`metadados.parquet`, nunca `.h5`
+diretamente. Sem default, para nunca reusar v3/v4 por engano.
+
 Uso (a partir da raiz do projeto, para `import src....` resolver):
-    python -m scripts.rodar_m2_grid_completo
+    python -m scripts.rodar_m2_grid_completo --diretorio-entrada output/features_agregadas_v4
 """
 
 from __future__ import annotations
 
+import argparse
 import time
 from pathlib import Path
 
@@ -28,8 +37,6 @@ from src.pipeline.m2_xgboost import (
     ranking_importancia_shap,
     treinar_xgboost,
 )
-
-DIRETORIO_FEATURES_V3 = Path("output/features_agregadas_v3")
 
 N_AMOSTRA_SHAP = 18_000
 SEED_AMOSTRA_SHAP = 42
@@ -53,14 +60,14 @@ def _marcar_categoria(feature: str) -> str:
     return ""
 
 
-def main() -> None:
-    print("=== M2 (XGBoost+SHAP), Dia 6 — treino real no grid completo ===")
+def main(diretorio_entrada: Path) -> None:
+    print(f"=== M2 (XGBoost+SHAP), Dia 6 — treino real no grid completo de {diretorio_entrada} ===")
     print()
 
-    print("Carregando features/metadados (output/features_agregadas_v3/)...")
+    print(f"Carregando features/metadados ({diretorio_entrada}/)...")
     t0 = time.perf_counter()
     features, metadados = carregar_dataset_m2(
-        DIRETORIO_FEATURES_V3 / "features.parquet", DIRETORIO_FEATURES_V3 / "metadados.parquet"
+        diretorio_entrada / "features.parquet", diretorio_entrada / "metadados.parquet"
     )
     print(f"  carregado em {time.perf_counter() - t0:.2f}s -- {len(features)} linhas totais")
     print()
@@ -186,5 +193,17 @@ def main() -> None:
     print("(demais features sem marcação: Bloco A/B restante -- IET/offset/razão --, coordenação, Bloco C)")
 
 
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--diretorio-entrada",
+        required=True,
+        help="Diretório de features já extraído (ex. output/features_agregadas_v4, saída de "
+        "features_agregadas_grid_completo.py) -- sem default, para nunca reusar v3/v4 por engano.",
+    )
+    return parser.parse_args(argv)
+
+
 if __name__ == "__main__":
-    main()
+    args = _parse_args()
+    main(Path(args.diretorio_entrada))

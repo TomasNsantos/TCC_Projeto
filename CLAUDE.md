@@ -2466,6 +2466,179 @@ que a Camada 3 (coordenação) está funcionando bem.
   indicativo ≈5,10-5,75h — para planejamento). Nenhum nome/e-mail de
   orientador.
 
+- **Geração completa do v4 CONCLUÍDA — tempo real: 3h10, `n_jobs=4`,
+  675 arquivos, 8,4 GB em disco.** Confirmado diretamente nesta tarefa
+  (`manifesto_producao_v4.db`: 675/675 `success`, 0 `failed`/`pending`;
+  `output/dataset_producao_v4/`: 675 arquivos .h5, 8,4 GB;
+  `METADATA.json`: `alpha_popularidade=1.0`, `superpor_trafego_fundo_positiva=true`,
+  `seeds=[1,2,3,4,5]` — confundidores (a) e (b) ligados, como esperado).
+
+  **Comparação com as projeções anteriores — três estimativas
+  lado a lado, nenhuma escolhida retroativamente como "a certa":**
+  - Projeção estática (`scripts/benchmark_geracao.py`, serial,
+    `n_jobs=3` assumido): ≈7,5h sem a flag (b), ≈7,8-8,9h com (ponto
+    central ≈8,4h).
+  - Piloto corrigido (8 combinações reais, `n_jobs=3`, ver entrada
+    acima): ≈5,10-5,75h.
+  - **Real medido**: 3h10 (≈3,17h), `n_jobs=4`.
+
+  **Hipótese mais provável para a discrepância (não resolvida,
+  registrada para calibração futura):** a geração real usou `n_jobs=4`,
+  não `n_jobs=3` como as duas projeções anteriores assumiram — se o
+  tempo escala aproximadamente com `1/n_jobs` (hipótese já usada na
+  correção da fórmula do piloto, ver entrada acima), 5,10-5,75h ×
+  3/4 ≈ 3,8-4,3h, mais próximo do real (3,17h) que as 5,10-5,75h
+  originais, mas ainda não exatamente igual — a diferença residual pode
+  vir de contenda de CPU/disco diferente entre a máquina/momento do
+  piloto (poucos minutos, isolado) e a execução completa (3h10,
+  provavelmente com variação de carga ao longo do tempo) ou de
+  variação real de tempo por célula não capturada pelas 8 amostras do
+  piloto (que não cobriam π∈{0,75;0,9;0,95} nem ρ∈{0,0;1,0}). Não
+  investigado a fundo nesta tarefa — registrado como dado bruto de
+  calibração para uma eventual geração v5, não uma conclusão fechada.
+
+- **Scripts de features/M1/M2/ablação parametrizados com
+  `--diretorio-entrada` obrigatório (antes: `DIRETORIO_V3`/
+  `DIRETORIO_FEATURES_V3` fixos, sem argumento) — v3 preservado,
+  intocado; validação de integridade do v4 rodada e aprovada.** Fecha o
+  loop das duas entradas anteriores (grid v4 com 5 seeds; script de
+  geração + piloto): agora é possível rodar a mesma camada de
+  features/M1/M2/ablação sobre QUALQUER diretório de dataset, sem editar
+  código a cada troca de versão.
+
+  **4 scripts parametrizados, mesma mudança estrutural nos 4** —
+  `argparse` com `--diretorio-entrada` sem default (nem v3 nem v4,
+  força escolha explícita a cada execução); `main()` refatorado para
+  receber o diretório como parâmetro (não um bloco monolítico sob
+  `if __name__ == "__main__"`), mesmo padrão já usado em
+  `gerar_dataset_producao_v4.py`:
+  - `scripts/features_agregadas_grid_completo.py`: caminho de saída
+    DERIVADO do nome do diretório de entrada
+    (`_diretorio_saida_para`, regex sobre `dataset_producao_{sufixo}`)
+    — `.../dataset_producao_v4` → `output/features_agregadas_v4/`,
+    mesma convenção já usada manualmente para o v3, agora automática.
+  - `scripts/m1_cusum_grid_completo.py`: não salva nada em disco (só
+    imprime) — só a origem dos `.h5` muda, sem destino a derivar.
+  - `scripts/rodar_m2_grid_completo.py`/`scripts/ablacao_c4_sem_fonte_c.py`:
+    `--diretorio-entrada` aponta para o diretório de FEATURES já
+    extraído (`output/features_agregadas_v4`, saída do script
+    anterior), não para os `.h5` brutos — esses dois leem
+    `features.parquet`/`metadados.parquet`, nunca `.h5` diretamente;
+    mesmo nome de argumento nos 4 scripts por consistência, tipo de
+    diretório esperado documentado no `--help` de cada um.
+  Reprodutibilidade do v3 preservada passando
+  `--diretorio-entrada output/dataset_producao_v3` (ou
+  `output/features_agregadas_v3`) explicitamente — não é mais o
+  comportamento padrão sem argumento, precisa ser pedido.
+  **Nenhuma mudança de critério/métrica/hiperparâmetro**
+  (`K_CUSUM=0.5`, `H_CUSUM=5.0`, `N_AMOSTRA_SHAP=18000`,
+  `SEED_AMOSTRA_SHAP=42`, colunas `fonte_c_*` excluídas na ablação) —
+  só origem/destino de arquivo mudou.
+
+  **Script novo, só leitura: `scripts/validar_integridade_dataset.py`**
+  — recomendado rodar ANTES de qualquer processamento pesado sobre um
+  dataset recém-gerado. 5 verificações: (1) contagem de arquivos ==
+  `len(expandir_grade(grade))` teórico; (2) cada combinação
+  `(g, pi, delta_t, recompensa, rho, seed)` aparece exatamente uma vez
+  (via `loader.extrair_parametros_cenario`, reusado); (3) as 6 tabelas
+  abrem e `metadados_janela` tem `2*n_janelas_por_classe` linhas por
+  arquivo; (4) manifesto (lido via `sqlite3` DIRETO — `Manifesto` não
+  expõe um dump completo de linhas, só `pendentes()`/`obter(run_id)`
+  unitário) confirma `success==len(grid)`,
+  `failed==pending==running==0`; (5) fração de `positiva_inativa` com
+  Fonte A/B não-vazias POR CÉLULA (não um booleano único) — reusa
+  `fracao_positiva_inativa_nao_vazia_por_celula`, função nova extraída
+  de `gerar_dataset_producao_v4.validar_piloto` para evitar duplicar a
+  lógica entre os dois scripts. Grava `output/validacao_integridade_v4/
+  resumo_por_celula.csv` (diretório já cobertos pelo `.gitignore`
+  existente, `output/`).
+
+  **Resultado real da validação sobre o v4 completo (rodada nesta
+  tarefa, só leitura, confirmado antes de liberar os comandos de
+  processamento pesado abaixo):**
+  ```
+  Arquivos encontrados: 675 (esperado: 675) -- OK
+  Schema dos arquivos: OK
+  Manifesto: {'success': 675} -- OK (failed=0, pending=0, running=0)
+  ```
+  **Fração de `positiva_inativa` com Fonte A/B não-vazias, por célula
+  (45 células com `positiva_inativa` — todas em `recompensa=0,5`,
+  nenhuma em `recompensa∈{1,0;1,5}`, confirmando o padrão já conhecido
+  do v3/piloto):** `1,000` em `delta_t∈{0,0;24,0}` (todas as 5 células
+  de π, pooladas sobre ρ); em `delta_t=2,0`, a fração cai
+  conforme π aumenta — `0,984` (π=0,00), `0,955` (π=0,50), `0,926`
+  (π=0,75), `0,895` (π=0,90), `0,880` (π=0,95) — **achado não previsto
+  explicitamente nos planos anteriores do confundidor (b)**, que só
+  verificaram V1/V2/V3 numa configuração única (`delta_t=0,0` e
+  `delta_t=24,0`, nunca `delta_t=2,0` com π variando). Padrão plausível
+  (não investigado a fundo nesta tarefa — a validação de integridade
+  não é o lugar para isso): com `delta_t=2,0` (janela de observação
+  pequena) e π alto (mascaramento forte da Fonte A agregada,
+  `mascara_sobrevivencia_pi`), uma fração crescente das janelas
+  `positiva_inativa` pode ficar com Fonte A mascarada por completo
+  mesmo tendo tráfego de fundo gerado — hipótese razoável, não
+  verificada; registrada como achado novo para investigação futura,
+  não um problema do mecanismo em si (a fração nunca cai abaixo de
+  0,88, continua MUITO acima do determinismo 100% vazio do v3 sem a
+  flag (b)).
+
+  **Ressalva sobre a hipótese acima, verificada nesta rodada de
+  correção — o mascaramento por π NÃO explica o desvio sozinho:** em
+  `π=0,00` (sem mascaramento algum — `mascara_sobrevivencia_pi` é no-op
+  nesse caso) a fração já é `0,984`, não `1,000`. Isso significa que
+  parte da queda em `delta_t=2,0` precede qualquer efeito de π.
+  Hipótese COMPLEMENTAR, igualmente não verificada: com janela de
+  observação pequena (`delta_t=2,0`), o tráfego de fundo Poisson
+  (`taxa × janela`) tem probabilidade não-desprezível de sortear ZERO
+  eventos por variância amostral pura, independente de π — isso já
+  explicaria o desvio em π=0,00, e o mascaramento por π se somaria por
+  cima, explicando a queda adicional conforme π aumenta. Mantido como
+  pendência de investigação, não uma causa afirmada.
+
+  **Comandos para rodar os processos longos (entregues, NÃO executados
+  por esta tarefa — ficam para o usuário rodar em terminal separado;
+  `-u` desativa o buffer de stdout, `Tee-Object` grava uma cópia em
+  `output/logs/` enquanto ainda mostra no terminal):**
+  ```
+  New-Item -ItemType Directory -Force -Path output\logs | Out-Null
+
+  python -u -m scripts.features_agregadas_grid_completo --diretorio-entrada output/dataset_producao_v4 | Tee-Object -FilePath output\logs\features_agregadas_v4.txt
+
+  python -u -m scripts.m1_cusum_grid_completo --diretorio-entrada output/dataset_producao_v4 | Tee-Object -FilePath output\logs\m1_cusum_v4.txt
+
+  python -u -m scripts.rodar_m2_grid_completo --diretorio-entrada output/features_agregadas_v4 | Tee-Object -FilePath output\logs\m2_xgboost_v4.txt
+
+  python -u -m scripts.ablacao_c4_sem_fonte_c --diretorio-entrada output/features_agregadas_v4 | Tee-Object -FilePath output\logs\ablacao_c4_v4.txt
+  ```
+  Ordem obrigatória — cada etapa depende da anterior (M2/ablação lêem a
+  saída do passo de features). **Estimativa de tempo das features,
+  base real citada e verificada nesta sessão** (entrada "Camada
+  agregada de features (Dia 4-5)", acima): 1689,6s para 270 arquivos do
+  v3 (~6,26s/arquivo) — projeção LINEAR para os 675 arquivos do v4:
+  ~4224s ≈ **70,4min** (não ~175min, como uma leitura inicial equivocada
+  desta tarefa chegou a propor antes de qualquer execução — erro já
+  corrigido no planejamento, nunca chegou a ser executado). Ainda uma
+  PROJEÇÃO, não uma medição no v4 — a linearidade em si (tempo/arquivo
+  igual entre v3 e v4, apesar das duas flags novas ligadas) não foi
+  reverificada especificamente para o v4. M1 (~7min no v3) e M2/ablação
+  (minutos, não escalam com nº de arquivos do `.h5`, só com o tamanho
+  do parquet de features já extraído) ficam com estimativas
+  proporcionais ao v3, sem base tão direta quanto a de features.
+
+  **Ablação C1-C7 completa e McNemar (§5.4.5) ainda NÃO existem no
+  projeto — pendência explícita, não resolvida nesta tarefa.** O único
+  script de ablação até aqui é `ablacao_c4_sem_fonte_c.py` (C4
+  pontual — A+B, sem Fonte C —, não o estudo C1-C7 completo, já
+  registrado como tal na entrada "M2 — XGBoost+SHAP", Dia 6). **"C3 vs.
+  C7" (Fonte C isolada vs. A+B+C completo) ainda NÃO é calculável** com
+  a infraestrutura de scripts existente — não há um script C3 nem um
+  teste de McNemar implementado em nenhum lugar do projeto. O critério
+  de sucesso falsificável do §5.4.5 (C7 precisa superar
+  SIGNIFICATIVAMENTE max(C1,C2,C3), via McNemar) permanece não avaliável
+  sobre o v4 por esta tarefa — fica para uma tarefa seguinte,
+  explicitamente fora do escopo desta. Nenhum nome/e-mail de
+  orientador.
+
 ## Estilo
 - Código Python com type hints
 - Docstrings estilo NumPy

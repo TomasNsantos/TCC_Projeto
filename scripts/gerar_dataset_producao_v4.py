@@ -380,15 +380,14 @@ def validar_piloto(diretorio_output: Path, n_janelas_por_classe: int = N_JANELAS
             f"{caminho.name}: {len(metadados)} linhas em metadados_janela, esperado {2 * n_janelas_por_classe}"
         )
 
-        inativas = metadados[(metadados["classe"] == "positiva") & (metadados["contrato_ativado"] == 0.0)]
-        if inativas.empty:
-            continue
-        window_ids_inativas = set(inativas["window_id"])
-        fonte_a_positiva = carregado["fonte_a"][carregado["fonte_a"]["classe"] == "positiva"]
-        fonte_b_positiva = carregado["fonte_b"][carregado["fonte_b"]["classe"] == "positiva"]
-        tem_fonte_a = set(fonte_a_positiva["window_id"]) & window_ids_inativas
-        tem_fonte_b = set(fonte_b_positiva["window_id"]) & window_ids_inativas
-        if tem_fonte_a or tem_fonte_b:
+        # Reusa fracao_positiva_inativa_nao_vazia_por_celula (abaixo) em
+        # vez de recalcular a mesma interseção de window_ids -- essa
+        # função já encapsula sua própria leitura via carregar_arquivo
+        # (I/O duplicado aceitável aqui: simplicidade > uma leitura
+        # única, este é só um script de validação pontual, não o
+        # caminho de geração em si).
+        resultado = fracao_positiva_inativa_nao_vazia_por_celula(caminho)
+        if resultado is not None and resultado["fracao_nao_vazia"] > 0:
             encontrou_positiva_inativa_nao_vazia = True
 
     print(f"Todos os {len(arquivos)} arquivos abrem corretamente, contagens de linhas conferem.")
@@ -399,6 +398,40 @@ def validar_piloto(diretorio_output: Path, n_janelas_por_classe: int = N_JANELAS
             "AVISO: nenhuma janela positiva_inativa com Fonte A/B não-vazia encontrada no piloto -- "
             "verifique se superpor_trafego_fundo_positiva está de fato ligada."
         )
+
+
+def fracao_positiva_inativa_nao_vazia_por_celula(caminho: Path) -> dict | None:
+    """Para UM arquivo (uma célula do grid), calcula a fração de janelas
+    `positiva_inativa` (`classe=="positiva"`, `contrato_ativado==0.0`)
+    cujo `window_id` tem pelo menos uma linha em Fonte A OU Fonte B --
+    generaliza o booleano único de `validar_piloto` (que só reporta "achei
+    alguma, em algum arquivo") para um número por célula, reusável por
+    outros scripts (ex. `validar_integridade_dataset.py`) sem duplicar a
+    lógica de leitura/filtro.
+
+    Returns
+    -------
+    dict | None
+        `{"n_inativas": int, "fracao_nao_vazia": float}`, ou `None` se o
+        arquivo não tiver nenhuma janela `positiva_inativa` (célula onde
+        o contrato sempre ativou, ex. recompensa alta -- `fracao` não é
+        definível sobre zero janelas).
+    """
+    carregado = carregar_arquivo(caminho)
+    metadados = carregado["metadados_janela"]
+
+    inativas = metadados[(metadados["classe"] == "positiva") & (metadados["contrato_ativado"] == 0.0)]
+    if inativas.empty:
+        return None
+
+    window_ids_inativas = set(inativas["window_id"])
+    fonte_a_positiva = carregado["fonte_a"][carregado["fonte_a"]["classe"] == "positiva"]
+    fonte_b_positiva = carregado["fonte_b"][carregado["fonte_b"]["classe"] == "positiva"]
+    window_ids_nao_vazios = set(fonte_a_positiva["window_id"]) | set(fonte_b_positiva["window_id"])
+
+    n_inativas = len(window_ids_inativas)
+    n_nao_vazias = len(window_ids_inativas & window_ids_nao_vazios)
+    return {"n_inativas": n_inativas, "fracao_nao_vazia": n_nao_vazias / n_inativas}
 
 
 def calcular_projecao_piloto(duracao_total_s: float, n_combinacoes: int, n_jobs: int) -> tuple[float, float]:

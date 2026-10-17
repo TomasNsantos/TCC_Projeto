@@ -1,6 +1,12 @@
 r"""M1 (baseline estatístico, PLANO §5.3.2) — roda CUSUM sobre o grid
-completo do dataset de produção v3 (270 arquivos, `output/dataset_producao_v3/`)
-e reporta métricas de detecção estratificadas.
+completo de um dataset de produção (`--diretorio-entrada`, obrigatório
+— sem default para v3 nem v4) e reporta métricas de detecção
+estratificadas.
+
+**Parametrizado (antes: `DIRETORIO_V3` fixo)** — não salva nada em
+disco (só imprime), então não há saída derivada a ajustar; só a
+origem dos `.h5` muda. Reprodutibilidade do v3 preservada passando
+`--diretorio-entrada output/dataset_producao_v3` explicitamente.
 
 **Processamento arquivo por arquivo, não `loader.carregar_diretorio`
 seguido de `bin_janelas` sobre o dataset inteiro concatenado.** Tentativa
@@ -52,6 +58,7 @@ Uso (a partir da raiz do projeto, para `import src....` resolver):
 
 from __future__ import annotations
 
+import argparse
 import time
 from pathlib import Path
 
@@ -60,8 +67,6 @@ import pandas as pd
 from src.pipeline.binning import bin_janelas, calcular_referencia_negativa_treino, calcular_zscore
 from src.pipeline.cusum import aplicar_cusum_por_janela, calcular_metricas_m1, fracao_disparos_no_piso_da_referencia
 from src.pipeline.loader import carregar_arquivo
-
-DIRETORIO_V3 = Path("output/dataset_producao_v3")
 
 K_CUSUM: float = 0.5
 """Slack/sensibilidade -- valor clássico de CUSUM (0.5σ), não calibrado
@@ -72,14 +77,16 @@ H_CUSUM: float = 5.0
 especificamente a este problema. Ver docstring do módulo."""
 
 
-def main() -> None:
+def main(diretorio_entrada: Path) -> None:
     t_inicio = time.perf_counter()
 
-    print("=== M1 (CUSUM) sobre o grid completo do dataset de produção v3 ===")
+    print(f"=== M1 (CUSUM) sobre o grid completo de {diretorio_entrada} ===")
     print(f"k={K_CUSUM}, h={H_CUSUM} (valores clássicos de CUSUM, não calibrados -- ver docstring do script)")
     print()
 
-    caminhos = sorted(DIRETORIO_V3.glob("*.h5"))
+    caminhos = sorted(diretorio_entrada.glob("*.h5"))
+    if not caminhos:
+        raise SystemExit(f"Nenhum arquivo .h5 encontrado em {diretorio_entrada} -- verifique o caminho.")
     print(f"Processando {len(caminhos)} arquivos, um por vez (carregar_arquivo + bin_janelas)...")
 
     t0 = time.perf_counter()
@@ -147,5 +154,17 @@ def main() -> None:
     print(metricas.groupby("subgrupo_positivo")[["precisao", "recall", "f1", "fpr"]].mean().to_string())
 
 
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--diretorio-entrada",
+        required=True,
+        help="Diretório com os .h5 de um dataset de produção (ex. output/dataset_producao_v4) -- "
+        "sem default, para nunca reusar v3/v4 por engano.",
+    )
+    return parser.parse_args(argv)
+
+
 if __name__ == "__main__":
-    main()
+    args = _parse_args()
+    main(Path(args.diretorio_entrada))

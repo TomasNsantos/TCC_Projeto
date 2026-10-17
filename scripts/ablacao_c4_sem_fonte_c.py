@@ -21,12 +21,22 @@ esse prefixo existe no dataset).
 estratificadas + ranking SHAP nas duas visões) para leitura humana,
 mesmo princípio já seguido em `rodar_m2_grid_completo.py`.
 
+**Parametrizado (antes: `DIRETORIO_FEATURES_V3` fixo)** — mesma
+convenção de `rodar_m2_grid_completo.py`: `--diretorio-entrada` aponta
+para o diretório de FEATURES já extraído, sem default.
+
+**Não é a ablação C1-C7 completa, nem substitui McNemar (§5.4.5) — essa
+infraestrutura ainda não existe no projeto** (ver CLAUDE.md): este
+script segue sendo só o C4 pontual (A+B, sem Fonte C); "C3 vs. C7" não
+é calculável hoje, com nenhum dos scripts existentes.
+
 Uso (a partir da raiz do projeto, para `import src....` resolver):
-    python -m scripts.ablacao_c4_sem_fonte_c
+    python -m scripts.ablacao_c4_sem_fonte_c --diretorio-entrada output/features_agregadas_v4
 """
 
 from __future__ import annotations
 
+import argparse
 import time
 from pathlib import Path
 
@@ -41,8 +51,6 @@ from src.pipeline.m2_xgboost import (
     ranking_importancia_shap,
     treinar_xgboost,
 )
-
-DIRETORIO_FEATURES_V3 = Path("output/features_agregadas_v3")
 
 N_AMOSTRA_SHAP = 18_000
 SEED_AMOSTRA_SHAP = 42
@@ -59,14 +67,14 @@ _COLUNAS_FONTE_C = (
 estas 5, nenhuma outra com esse prefixo."""
 
 
-def main() -> None:
-    print("=== M2 (XGBoost+SHAP), Dia 6 — Prompt 3.5: sanity check C4 (A+B, sem Fonte C) ===")
+def main(diretorio_entrada: Path) -> None:
+    print(f"=== M2 (XGBoost+SHAP), Dia 6 — Prompt 3.5: sanity check C4 (A+B, sem Fonte C) sobre {diretorio_entrada} ===")
     print()
 
-    print("Carregando features/metadados (output/features_agregadas_v3/)...")
+    print(f"Carregando features/metadados ({diretorio_entrada}/)...")
     t0 = time.perf_counter()
     features, metadados = carregar_dataset_m2(
-        DIRETORIO_FEATURES_V3 / "features.parquet", DIRETORIO_FEATURES_V3 / "metadados.parquet"
+        diretorio_entrada / "features.parquet", diretorio_entrada / "metadados.parquet"
     )
     print(f"  carregado em {time.perf_counter() - t0:.2f}s -- {len(features)} linhas totais")
 
@@ -187,5 +195,17 @@ def main() -> None:
     print()
 
 
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--diretorio-entrada",
+        required=True,
+        help="Diretório de features já extraído (ex. output/features_agregadas_v4, saída de "
+        "features_agregadas_grid_completo.py) -- sem default, para nunca reusar v3/v4 por engano.",
+    )
+    return parser.parse_args(argv)
+
+
 if __name__ == "__main__":
-    main()
+    args = _parse_args()
+    main(Path(args.diretorio_entrada))
