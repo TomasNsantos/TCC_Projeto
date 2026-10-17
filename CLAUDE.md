@@ -2643,3 +2643,21 @@ que a Camada 3 (coordenação) está funcionando bem.
 - Código Python com type hints
 - Docstrings estilo NumPy
 - Sem comentários óbvios; comentar apenas decisões não triviais
+
+## REGISTRO PRÉVIO — critério §5.4.5 no v4
+(Escrito e commitado ANTES de qualquer execução da ablação C1–C7 sobre o v4.)
+
+Desenho
+- Modelo: M2 (XGBoost), única configuração implementada; M1 não usa features e M3 não existe. O critério "pelo menos um dos três modelos" só é avaliado para o M2.
+- Níveis de π do critério: {0,5; 0,75; 0,9; 0,95}. π=0,00 (sem mascaramento) é referência, reportado à parte e fora da contagem.
+- Configurações: C1=A, C2=B, C3=C, C4=A+B, C5=A+C, C6=B+C, C7=A+B+C+cruzadas. Um modelo por configuração, mesmo split, seed e hiperparâmetros do M2 atual. Limiar de decisão: o do M2 atual, fixo, sem ajuste no teste.
+- Comparação: C7 vs a melhor configuração isolada (C1, C2 ou C3), escolhida pelo maior F1 no teste, por π. Limitação: escolher no teste favorece o baseline, então é conservador para C7.
+- Teste: McNemar exato (binomial bilateral nos pares discordantes), pareado por janela. Discordante = uma configuração acerta a janela e a outra erra. Pooling dentro de cada π sobre Δt, recompensa, ρ e seeds.
+- Critério: atendido se C7 tem F1 estritamente maior E p<0,05 em ≥3 dos 4 níveis de π. Menos de 4 níveis disponíveis → não avaliável. Sem correção para múltiplas comparações (4 testes); a regra ≥3/4 é proteção parcial.
+- Limitações: (i) janelas do mesmo contrato/cenário são dependentes, então os p-valores são otimistas; (ii) o McNemar testa acerto por janela, não F1, e os dois podem divergir; (iii) com n grande, p<0,05 pode ocorrer com ΔF1 desprezível, e nesse caso o critério é atendido apenas formalmente.
+
+Previsão (fixada antes dos resultados)
+- Estrato r≥1,0: a melhor isolada (C1, C2 ou C3) ≈ C7, com |ΔF1| < 0,02, porque com a escala placeholder o sinal domina o fundo e as Fontes A/B ficam quase separáveis (F1 perto de 1,0). Não se prevê qual isolada será a melhor.
+- Estrato r=0,5: sem previsão direcional.
+- Pooled (base do critério): sem previsão direcional; o critério pode ou não ser atendido. Se atendido, será lido como atendimento formal (efeito de n grande e/ou do r=0,5).
+- Se a previsão se confirmar, o critério pode não ser atendido. O resultado será registrado como achado, sem ajustar α, K, H, taxas de fundo, limiar nem hiperparâmetros para alterá-lo.
