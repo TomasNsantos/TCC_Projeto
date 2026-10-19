@@ -2669,3 +2669,36 @@ Previsão (fixada antes dos resultados)
 - Comando de execução da ablação C1–C7 (não executado ainda sobre o v4):
   `mkdir output\logs -Force; python -u -m scripts.ablacao_c1_c7_m2 --diretorio-entrada output\features_agregadas_v4 | Tee-Object -FilePath output\logs\ablacao_c1_c7_v4.txt`
   (saída em `output/ablacao_v4/`; `--sobrescrever` só se a saída já existir).
+
+## RESULTADO — critério §5.4.5 no v4 (ablação C1–C7, M2)
+(Escrito DEPOIS da execução. Não altera o REGISTRO PRÉVIO nem o ADENDO.)
+
+Execução
+- Script: scripts/ablacao_c1_c7_m2.py, commit 34114f2; registro prévio 83397ad; adendo af0fbd0. Código idêntico em todas as execuções.
+- Primeira execução abortou por UnicodeEncodeError do console (cp1252) ao imprimir "π", depois do treino e antes de qualquer métrica aparecer. A execução válida foi refeita com PYTHONUTF8=1 e --sobrescrever, sem alterar código. Os modelos são determinísticos (mesmo split, seed e config).
+- Logs e CSVs em output/logs/ablacao_c1_c7_v4.txt e output/ablacao_v4/ (fora do Git).
+
+Critério (Leitura A: todas as positivas vs negativas; limiar 0,5; teste pooled sobre Δt, recompensa, ρ e seeds)
+- Resultado: NÃO ATENDIDO (4 de 4 níveis de π avaliados).
+- A melhor isolada foi C2 nos 4 níveis. ΔF1 = C7 − C2: −0,0011 (π=0,50, 0,75 e 0,90; F1 C7 0,8772 vs 0,8783; b=195, c=249, p=0,0118) e −0,0016 (π=0,95; b=192, c=267, p=0,0005). O p<0,05 ocorre, mas com C7 abaixo da melhor isolada, e a regra exige F1 estritamente maior.
+- Nos π=0,50, 0,75 e 0,90 os resultados de C2 e C7 coincidem exatamente (a Fonte B não é mascarada por π), de modo que os 4 testes não são independentes.
+
+Previsão registrada
+- Estrato r≥1,0: |ΔF1| entre 0,0020 e 0,0029 (C1 ou C2 como melhor isolada), abaixo do limiar de 0,02. Previsão confirmada.
+- Estrato r=0,5 (descritivo): ΔF1 de +0,0019 a +0,0027 nos π do critério (C7 acima da melhor isolada). Sem previsão direcional registrada.
+- Pooled: sem previsão direcional registrada; critério não atendido.
+- C3 isolada teve F1 pooled 0,787 (FPR 0,107) contra 0,877–0,878 de C1/C2. O "C3 forte" não ocorreu; A e B isoladas foram as fortes nas janelas ativas.
+
+Limitações verificadas
+- Duplicatas no teste: 152.524 de 202.500 linhas (~75%) com vetor de features idêntico a outra (100% das negativas e das positivas inativas em todos os π; 35–41% das ativas). Os p-valores do critério estão inflados.
+- Sensibilidade por deduplicação (fora do critério): n efetivo ~14,3–14,7 mil de 40.500 por π; ΔF1 entre −0,00002 e −0,0001; p entre 0,76 e 1,00; resultado também NÃO ATENDIDO.
+- Vazamento treino→teste (vetor de 26 features presente no treino): 0% em todos os grupos e π. Persiste o risco, registrado no REGISTRO PRÉVIO, de janelas do mesmo cenário em treino e teste (divisão por janela, intra-cenário).
+- Sanidade: C4_legado reproduz o log do script antigo (90 estratos, 0 divergentes). O C4 antigo (21 colunas) mantém as 3 cruzadas; o C4 desta ablação (A+B, 18 colunas) não.
+
+Descritivo (fora do critério, sem p-valores)
+- Recall pooled ≈ 0,79 em quase todas as configurações; as positivas inativas são 4.302 de 20.250 positivas no teste de cada π (21,2%). Nas inativas o F1 por configuração fica entre 0,003 e 0,078. Hipótese NÃO testada: o teto de ~0,79 decorre de quase nenhuma inativa ser detectada a 0,5.
+- AUROC pooled de C7 ≈ 0,955 vs ≈ 0,89 da melhor isolada, com F1 equivalente a 0,5. Observação exploratória e pós-hoc; não é o critério registrado.
+- Só o M2 foi avaliado; o critério "pelo menos um dos três modelos" não foi avaliado para M1 (sem features) nem M3 (inexistente).
+- Nenhum parâmetro (α, K, H, taxas de fundo, limiar, hiperparâmetros) foi ajustado em função deste resultado.
+
+- Checagem adicional (só leitura): 0 de 21.510 linhas de positiva_inativa do teste (os 5 níveis de π somados) têm vetor de 26 features idêntico ao de alguma negativa do teste; não há conflito de rótulo por vetores idênticos entre as duas classes.
