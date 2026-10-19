@@ -2661,3 +2661,8 @@ Previsão (fixada antes dos resultados)
 - Estrato r=0,5: sem previsão direcional.
 - Pooled (base do critério): sem previsão direcional; o critério pode ou não ser atendido. Se atendido, será lido como atendimento formal (efeito de n grande e/ou do r=0,5).
 - Se a previsão se confirmar, o critério pode não ser atendido. O resultado será registrado como achado, sem ajustar α, K, H, taxas de fundo, limiar nem hiperparâmetros para alterá-lo.
+
+## ADENDO AO REGISTRO PRÉVIO — critério §5.4.5 no v4
+(Escrito e commitado ANTES de qualquer execução da ablação C1–C7 sobre o v4; não altera o bloco anterior.)
+- Leitura do critério: F1 e McNemar usam TODAS as janelas positivas (positiva_ativa + positiva_inativa) contra as negativas. A estratificação por subgrupo e por recompensa é descritiva, sem p-valores.
+- Duplicatas: no teste do v4, ~75% das linhas têm vetor de features idêntico a outra linha (todas as negativas, em grupos de 9 a 45). O pooling do critério conta essas janelas repetidas, então os p-valores são inflados. O critério é calculado como registrado; uma análise de sensibilidade com deduplicação é reportada ao lado, fora do critério e sem substituí-lo.
