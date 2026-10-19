@@ -2666,3 +2666,6 @@ Previsão (fixada antes dos resultados)
 (Escrito e commitado ANTES de qualquer execução da ablação C1–C7 sobre o v4; não altera o bloco anterior.)
 - Leitura do critério: F1 e McNemar usam TODAS as janelas positivas (positiva_ativa + positiva_inativa) contra as negativas. A estratificação por subgrupo e por recompensa é descritiva, sem p-valores.
 - Duplicatas: no teste do v4, ~75% das linhas têm vetor de features idêntico a outra linha (todas as negativas, em grupos de 9 a 45). O pooling do critério conta essas janelas repetidas, então os p-valores são inflados. O critério é calculado como registrado; uma análise de sensibilidade com deduplicação é reportada ao lado, fora do critério e sem substituí-lo.
+- Comando de execução da ablação C1–C7 (não executado ainda sobre o v4):
+  `mkdir output\logs -Force; python -u -m scripts.ablacao_c1_c7_m2 --diretorio-entrada output\features_agregadas_v4 | Tee-Object -FilePath output\logs\ablacao_c1_c7_v4.txt`
+  (saída em `output/ablacao_v4/`; `--sobrescrever` só se a saída já existir).
