@@ -169,6 +169,15 @@ A simulação por etapas gera: padrões de adesão ao incentivo, resultados elei
 
 ***Nota** — parâmetros populacionais não-fatoriais:* n_agentes, alpha_beta e prop_racional não fazem parte do design fatorial principal. Devem ser fixados por consenso com os orientadores nas semanas 5–6, com análise de sensibilidade para ao menos dois valores de n_agentes.
 
+> **Estado no v4 (adicionado em 19/10/2026).**
+> - *Popularidade entre candidatos (confundidor a).* Cada janela sorteia p ~ Dirichlet(α·1ₙ) com α=1,0 (`alpha_popularidade`), e o voto de base dos agentes é sorteado com esses pesos; o v3 usava voto de base uniforme (CLAUDE.md:1590). O sorteio é por janela, nas duas classes, independente entre elas (CLAUDE.md:1598-1599).
+> - *Candidato-alvo.* Sorteado uniformemente entre os n_candidatos (CLAUDE.md:637), com seed distinta da seed de popularidade (CLAUDE.md:1600-1601).
+> - *Limiar de sucesso.* `resultado_alvo = K_RESULTADO_ALVO / n_candidatos`, com K_RESULTADO_ALVO=2,0 fixo. O valor foi decidido por smoke test empírico, sem calibração formal (CLAUDE.md:957).
+> - *p_alvo* (`popularidade_alvo`) é gravado em `metadados_janela` e não entra no vetor de features (CLAUDE.md:1604-1609).
+> - *Tráfego de fundo nas duas classes (confundidor b).* A classe positiva recebe o mesmo fundo Poisson (Fontes A e B) que a negativa, em janelas ativas e inativas, fundido ao sinal do contrato (`superpor_trafego_fundo_positiva=True`). Taxas e volume do fundo são placeholders, iguais aos do v3 (ver §5.4.6).
+> - *Status:* decisões (a) e (b) registradas no CLAUDE.md; a fundamentação na literatura é condição pendente.
+> - Limitação (fato): a Dirichlet simétrica não modela popularidade correlacionada por região ou bloco.
+
 **Camada 2 — Estrutura de Dependência entre Fontes (Cópula Paramétrica):**
 
 Responsável por preservar a correlação entre as fontes A, B e C — não garantida apenas pela camada de simulação de agentes:
@@ -189,7 +198,8 @@ Modo normal (baseline):
 **Parâmetros de controle do gerador:**
 
 ```
-π ∈ {0.50, 0.75, 0.90, 0.95}    (nível de privacidade)
+π ∈ {0.00*, 0.50, 0.75, 0.90, 0.95}    (nível de privacidade)
+  * π=0,00 é referência (sem mascaramento); fora da contagem do critério §5.4.5.
 g ∈ {seção, município, estado}    (granularidade eleitoral)
 Δt ∈ {0h, 2h, 24h}              (atraso de divulgação)
 λ ∈ {baixa, média, alta}          (intensidade adversarial)
@@ -250,6 +260,13 @@ Total de datasets gerados:
   Robustez (β):       1 configuração base × 3(β) × 5(seeds) = 15 datasets adicionais
 ```
 
+> **Estado no v4 (adicionado em 19/10/2026).**
+> - Grid gerado: 5(π) × 3(Δt) × 3(recompensa) × 3(ρ) × 5(seeds) = 675 arquivos, com g="pool" (única granularidade usada) e β=1 (`expandir_grade` força β=1 em toda combinação; CLAUDE.md:370, `src/pipeline/config.py:415-416`). π ∈ {0,00; 0,50; 0,75; 0,90; 0,95}, com π=0,00 como referência fora da contagem do critério.
+> - 1.000 janelas por classe por arquivo, totalizando 1.350.000 janelas: 675.000 negativas, 528.750 positivas ativas, 146.250 positivas inativas (positiva_inativa só existe em recompensa=0,5).
+> - Seeds: 5 (`SEEDS_PRODUCAO_V4`); o v3 tinha 2.
+> - **Split (fato):** a coluna `split` (train/val/test, 70/15/15) é calculada por `window_id` dentro de cada arquivo (`storage.calcular_split`). `window_id` é um proxy de ordem, não cronologia real; as janelas são episódios i.i.d.
+> - **Risco de otimismo:** treino e teste vêm do mesmo cenário (mesma combinação de parâmetros), então as métricas medem reconhecimento do padrão em regime já visto, não generalização entre regimes. Se isso infla as métricas do critério §5.4.5 é hipótese não testada; não há teste com cenários inteiros retidos.
+
 ---
 
 ### 5.3 Parte 3 — Pipeline de Detecção
@@ -282,6 +299,10 @@ As features são construídas exclusivamente a partir das fontes observáveis in
 - Coeficiente de concentração temporal relativo ao evento eleitoral (Fonte C)
 - Mutual information entre ativações e resultado eleitoral por granularidade g
 - Desvio da distribuição de intervalos entre eventos vs. Poisson esperado
+
+> **Estado no v4 (adicionado em 19/10/2026).** O M2 usa 26 features agregadas por janela. As features cruzadas (Camada 3) implementadas são 3: `tau_kendall_ab`, `lag_correlacao_cruzada_otimo`, `correlacao_cruzada_maxima`; todas têm SHAP=0,000000 no M2 completo (v3 e v4; docs/comparacao_v3_v4.md).
+> **Lacunas explícitas (não implementadas):** z-score agregado por janela, entropia temporal, desvio de IET vs Poisson e mutual information ativação×resultado por g. A mutual information I(C7;Y) citada em §5.4.6 também não foi calculada.
+> Pendência metodológica: falta escolher um método canônico de τ_Kendall(A,B) (pareamento direto vs janela deslizante) para as duas classes.
 
 ### 5.3.2 Modelos de Detecção
 
@@ -325,9 +346,13 @@ Hipótese central a testar: C7 supera significativamente C1, C2 e C3 isolados �
 
 *Nota — Fontes derivadas na ablação:* Os padrões de coordenação (A↔B↔C) definidos em §5.1.2 não aparecem como combinação isolada na ablação porque, por definição, exigem pelo menos duas fontes primárias. Em C7, os sinais da Camada 3 (correlação cruzada, τ_Kendall, mutual information entre fontes) capturam implicitamente essa coordenação.
 
+> **Estado no v4 (adicionado em 19/10/2026).** Configurações implementadas (`scripts/ablacao_c1_c7_m2.py`): C1=A, C2=B, C3=C, C4=A+B, C5=A+C, C6=B+C, C7=A+B+C+cruzadas (as 3 features cruzadas só entram em C7). C4_legado (A+B+cruzadas, 21 colunas) é só descritivo, fora do critério (CLAUDE.md:2696). Um XGBoost por configuração, com o mesmo split, seed e hiperparâmetros do M2. Só o M2 foi avaliado; M1 não usa features e M3 não existe.
+
 ### 5.4.2 Design Fatorial Principal
 
 Para cada combinação (π × g × Δt × λ × ρ), aplicar os três modelos nas sete combinações de fontes. Para cada configuração, medir o conjunto de métricas definido na seção 5.4.4. Análise de variância (ANOVA fatorial) para identificar quais variáveis têm efeito significativo na detectabilidade e suas interações.
+
+> *Estado no v4 (19/10/2026):* o design avaliado tem π com 5 níveis (π=0,00 como referência; 4 níveis no critério §5.4.5) e 5 seeds, com g fixo em "pool". Apenas o M2 foi aplicado às 7 configurações. ANOVA fatorial e M3 não foram executados.
 
 ### 5.4.3 Experimento de Robustez Adversarial (Batching)
 
@@ -380,6 +405,16 @@ O trabalho atinge seu objetivo central se:
 
 **Interpretação:** se o critério for atingido, o trabalho fornece evidência empírica de que a integração multimodal é necessária para detecção sob privacidade nativa — resposta direta e falsificável ao Open Challenge 2. Se não for atingido, caracteriza os limites do framework proposto com a mesma precisão.
 
+> **Status no v4 (adicionado em 19/10/2026)**
+> - Avaliado só para o M2 (M1 não usa features; M3 não existe). O requisito "pelo menos um dos três modelos" não foi avaliado para M1 e M3.
+> - Leitura A: todas as positivas (ativa+inativa) contra as negativas; limiar 0,5; McNemar exato, com pooling por π sobre Δt, recompensa, ρ e seeds.
+> - **NÃO ATENDIDO em 4 de 4 níveis de π avaliados** (0,50; 0,75; 0,90; 0,95). Melhor isolada: C2 nos 4 níveis. ΔF1 (C7−C2) de −0,0011 (π=0,50, 0,75 e 0,90) a −0,0016 (π=0,95). Há p<0,05 (0,0118 e 0,0005), mas com C7 abaixo da melhor isolada; a regra exige F1 estritamente maior.
+> - p-valores inflados: 152.524 de 202.500 linhas do teste (~75%) têm vetor de features idêntico a outra (100% das negativas e das positivas inativas). A sensibilidade por deduplicação (fora do critério) também resulta NÃO ATENDIDO (ΔF1 de −0,00002 a −0,0001; p de 0,76 a 1,00).
+> - A previsão do registro prévio para r≥1,0 (|ΔF1|<0,02) foi confirmada (observado de 0,002 a 0,003).
+> - **Errata de redação:** nos registros anteriores, a frase "C2 e C7 coincidem em π=0,50, 0,75 e 0,90" está imprecisa. O F1 de C2 é igual em todos os π (0,878274); o F1 de C7 é igual em π=0,50, 0,75 e 0,90 (0,877156) e difere em π=0,95 (0,876631). Por isso b e c coincidem (195/249) nesses três níveis; C2 e C7 não coincidem entre si. Consequência: os 4 testes não são independentes.
+> - Nenhum parâmetro (α, K, H, taxas de fundo, limiar, hiperparâmetros) foi ajustado em função do resultado.
+> - Detalhes e limitações: docs/comparacao_v3_v4.md. Commits: registro prévio 83397ad, adendo af0fbd0, script 34114f2, resultado 2064c95.
+
 ### 5.4.6 Caracterização dos Limites Estruturais de Detectabilidade
 
 **Limite empírico — fronteira de detectabilidade:**
@@ -398,6 +433,8 @@ Plotar C_min em função de π para os diferentes valores de g — a curva de se
 
 Identificar os valores críticos g* e Δt* além dos quais a detectabilidade colapsa para cada π — produzindo recomendações acionáveis: *"Divulgação com granularidade inferior a g* ou atraso superior a Δt* torna o ataque indetectável pelo framework proposto com custo C_min."*
 
+> **Questão aberta — escala sinal/fundo (adicionado em 19/10/2026).** Fatos (medidos pelo autor; sem log persistido nas fontes consultadas, conforme docs/comparacao_v3_v4.md): janela ativa ≈131 eventos contra ≈24 de fundo em Δt=0/24, e ≈110 contra ≈2 em Δt=2. Fontes A e B ficam quase separáveis nas janelas ativas. As taxas de fundo (`taxa_fonte_a`, `volume_medio_fonte_a`, `taxa_fonte_b`) são placeholders não calibrados, iguais aos do v3. Como a escala determina o quão separáveis são as classes, ela condiciona λ*(π), C_min e a leitura do §5.4.5. Hipótese não testada: com fundo maior, C7 poderia superar as isoladas. Decisão sobre a escala: pendente, com os orientadores.
+
 ---
 
 ## 6. Cronograma
@@ -415,6 +452,8 @@ Identificar os valores críticos g* e Δt* além dos quais a detectabilidade col
 
 > ¹ Semana de alta intensidade — análise dos limites, escrita e preparação ocorrem em paralelo. A redação deve ser iniciada progressivamente a partir da semana 11, à medida que seções são concluídas.
 > 
+
+> **Cronograma vigente (atualizado em 19/10/2026).** Congelar experimentos: qua 28/10. Abstract: ter 10/11. TCC à banca: dom 15/11. Paper: ter 17/11 (mesmo texto do TCC). Defesa: até 30/11. As linhas das semanas 14–16, o total abaixo e a tabela pós-defesa (datas até 30/10) refletem o cronograma original e divergem destas datas.
 
 **Total:** 640h em 16 semanas de calendário (Jul 11–Out 30).(
 
