@@ -100,3 +100,56 @@ adendo `af0fbd0`, script `34114f2`, resultado `2064c95`.
 
 ## Errata (19/10/2026)
 Nos blocos RESULTADO do CLAUDE.md e neste documento (§4), a frase "C2 e C7 coincidem em π=0,50, 0,75 e 0,90" é imprecisa. Correto: o F1 de C2 é igual em todos os π (0,878274); o F1 de C7 é igual em π=0,50, 0,75 e 0,90 (0,877156) e difere em π=0,95 (0,876631). Por isso b e c coincidem (195/249) nesses três níveis; C2 e C7 não coincidem entre si. Consequência: os 4 testes do critério não são independentes. Não altera o resultado (NÃO ATENDIDO).
+
+## Nota de fonte (20/10/2026)
+
+Os itens marcados com * no §3 (fundo simétrico entre negativa e inativa, taxas de NaN em IET, escala sinal/fundo) vêm de uma checagem de leitura sobre output/features_agregadas_v4 (features.parquet e metadados.parquet). Ela foi executada em 19/10 (saída reportada pelo autor) e repetida em 20/10 com log: output/logs/checagem_fundo_v4.txt (UTF-16; fora do Git, existe apenas na máquina do autor). Os números da repetição são idênticos aos de 19/10. O código da checagem não está em scripts/; consta abaixo para reprodução.
+
+Recorte da tabela 2: π=0,00 e recompensa=0,5 (único recorte com negativas e positivas inativas, ambas só com fundo, sem mascaramento). A tabela 1 usa todos os π e recompensas, só janelas com >=2 eventos.
+
+```python
+import numpy as np, pandas as pd
+from pathlib import Path
+from src.pipeline.m2_xgboost import carregar_dataset_m2
+
+d0 = Path("output/features_agregadas_v4")
+f, m = carregar_dataset_m2(d0 / "features.parquet", d0 / "metadados.parquet")
+d = pd.DataFrame({
+    "grupo": m["grupo"].to_numpy(),
+    "delta_t": m["delta_t"].to_numpy(),
+    "pi": m["pi"].to_numpy(),
+    "recompensa": m["recompensa"].to_numpy(),
+})
+for s in ("a", "b"):
+    d[f"n_{s}"] = f[f"fonte_{s}_n_eventos_total"].to_numpy()
+    d[f"nan_iet_{s}"] = f[f"fonte_{s}_iet_media"].isna().to_numpy()
+    d[f"vazia_{s}"] = f[f"fonte_{s}_vazia"].to_numpy().astype(bool)
+
+pd.set_option("display.width", 200)
+
+print("=== 1. NaN em fonte_*_iet_media entre janelas com >=2 eventos (todos os pi e recompensas) ===")
+for s in ("a", "b"):
+    sub = d[d[f"n_{s}"] >= 2]
+    t = sub.groupby(["delta_t", "grupo"]).agg(
+        n_janelas=("grupo", "size"), frac_nan=(f"nan_iet_{s}", "mean")).reset_index()
+    print(f"\nFonte {s.upper()}:")
+    print(t.to_string(index=False))
+
+print("\n=== 2. Fundo por grupo x delta_t (recorte pi=0,00 e r=0,5) ===")
+r = d[np.isclose(d["pi"], 0.0) & np.isclose(d["recompensa"], 0.5)]
+print("janelas por grupo no recorte:", r.groupby("grupo").size().to_dict())
+for s in ("a", "b"):
+    t = r.groupby(["delta_t", "grupo"]).agg(
+        n_janelas=("grupo", "size"),
+        media_eventos=(f"n_{s}", "mean"),
+        mediana_eventos=(f"n_{s}", "median"),
+        frac_vazia=(f"vazia_{s}", "mean"),
+        frac_ge2=(f"n_{s}", lambda x: float((x >= 2).mean())),
+    ).reset_index()
+    print(f"\nFonte {s.upper()}:")
+    print(t.to_string(index=False))
+```
+
+Correção de leitura (20/10/2026): na linha "C4, ativa" da coluna v3 do §2, "precisão em Δt=2 cai de 0,933 (π=0,00) a 0,491 (π=0,95)" deve ser lida conforme a fonte v3 (CLAUDE.md, linhas 1433-1434): a queda de 0,933 para 0,491 é a diferença de precisão entre C7 (0,933) e C4 (0,491) no mesmo ponto (Δt=2, r=0,5, π=0,95), não uma queda de C4 ao longo de π de 0,00 a 0,95.
+
+Mensagens de commit: 12dbd87 altera apenas docs/comparacao_v3_v4.md (a mensagem cita CLAUDE.md); 34114f2 tem o corpo da mensagem colado no assunto. Os hashes foram mantidos porque são citados nos documentos.
