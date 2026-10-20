@@ -2702,3 +2702,6 @@ Descritivo (fora do critério, sem p-valores)
 - Nenhum parâmetro (α, K, H, taxas de fundo, limiar, hiperparâmetros) foi ajustado em função deste resultado.
 
 - Checagem adicional (só leitura): 0 de 21.510 linhas de positiva_inativa do teste (os 5 níveis de π somados) têm vetor de 26 features idêntico ao de alguma negativa do teste; não há conflito de rótulo por vetores idênticos entre as duas classes.
+
+## ERRATA (19/10/2026) — RESULTADO §5.4.5 v4
+Nos blocos RESULTADO e em docs/comparacao_v3_v4.md (§4), a frase "C2 e C7 coincidem em π=0,50, 0,75 e 0,90" é imprecisa. Correto: o F1 de C2 é igual em todos os π (0,878274); o F1 de C7 é igual em π=0,50, 0,75 e 0,90 (0,877156) e difere em π=0,95 (0,876631). Por isso b e c coincidem (195/249) nesses três níveis; C2 e C7 não coincidem entre si. Consequência: os 4 testes do critério não são independentes. Não altera o resultado (NÃO ATENDIDO).

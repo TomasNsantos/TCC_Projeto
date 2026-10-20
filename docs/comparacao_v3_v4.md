@@ -97,3 +97,6 @@ ativas. Os valores de taxa são placeholders; questão aberta, não bloqueio.
 Nenhum parâmetro (α, K, H, taxas de fundo, limiar, hiperparâmetros) foi
 ajustado em função dos resultados. Commits: registro prévio `83397ad`,
 adendo `af0fbd0`, script `34114f2`, resultado `2064c95`.
+
+## Errata (19/10/2026)
+Nos blocos RESULTADO do CLAUDE.md e neste documento (§4), a frase "C2 e C7 coincidem em π=0,50, 0,75 e 0,90" é imprecisa. Correto: o F1 de C2 é igual em todos os π (0,878274); o F1 de C7 é igual em π=0,50, 0,75 e 0,90 (0,877156) e difere em π=0,95 (0,876631). Por isso b e c coincidem (195/249) nesses três níveis; C2 e C7 não coincidem entre si. Consequência: os 4 testes do critério não são independentes. Não altera o resultado (NÃO ATENDIDO).
