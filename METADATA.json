@@ -1,0 +1,180 @@
+{
+  "descricao": "Congelamento da análise de sensibilidade à escala do tráfego de fundo (registro prévio c730ee8).",
+  "data_utc": "2026-11-04T13:12:00+00:00",
+  "data_local": "2026-11-04T10:12:00-03:00",
+  "git": {
+    "head": "3a511a750a126d8524c78fb4d682858b78777882",
+    "head_curto": "3a511a7",
+    "git_dirty": true,
+    "git_status_porcelain": [
+      "?? docs/resultados_escalas_x1_x10_x100_ULTIMAVERSAOFINAL_FONTEDEVERDADE.xlsx",
+      "?? scripts/gerar_metadata_congelamento.py",
+      "?? tests/test_gerar_metadata_congelamento.py"
+    ],
+    "commits_referencia": {
+      "registro_previo": {
+        "hash": "c730ee8f91ae81210d411a3a4fb9823a6dd196da",
+        "hash_curto": "c730ee8",
+        "assunto": "Registro prévio: sensibilidade à escala do tráfego de fundo (M ∈ {1,10,100})"
+      },
+      "gerar_dataset_escala": {
+        "hash": "9e4a1e7eac2070407ee4bfaa671a0b29d1a056f5",
+        "hash_curto": "9e4a1e7",
+        "assunto": "feat: script de geração com escala do tráfego de fundo (×10, ×100)"
+      },
+      "filtrar_features_escala": {
+        "hash": "e8909e896bff0d208f0c9d9cff4e56bac1038cb5",
+        "hash_curto": "e8909e8",
+        "assunto": "feat: filtro de features por seed e Δt para a comparação entre escalas"
+      },
+      "comparar_escalas": {
+        "hash": "3a511a750a126d8524c78fb4d682858b78777882",
+        "hash_curto": "3a511a7",
+        "assunto": "feat: comparação entre escalas do tráfego de fundo (×1, ×10, ×100)"
+      }
+    }
+  },
+  "ambiente": {
+    "python": "3.13.3",
+    "pacotes": {
+      "numpy": "2.5.2",
+      "pandas": "2.3.3",
+      "scipy": "1.18.0",
+      "scikit-learn": "1.9.0",
+      "xgboost": "3.4.1"
+    }
+  },
+  "escalas": [
+    1,
+    10,
+    100
+  ],
+  "seeds": {
+    "comparacao_entre_escalas": [
+      1,
+      2
+    ],
+    "dataset_producao_v4": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "contagem_h5": {
+    "output/_m1_entrada_escala1": 270,
+    "output/dataset_producao_v1": 270,
+    "output/dataset_producao_v2": 270,
+    "output/dataset_producao_v3": 270,
+    "output/dataset_producao_v4": 675,
+    "output/dataset_producao_v4_escala10": 270,
+    "output/dataset_producao_v4_escala100": 90,
+    "output/dataset_producao_v4_piloto": 8,
+    "output/dataset_validacao_pipeline_v1": 270,
+    "output/piloto_escala10": 4,
+    "output/piloto_escala100": 3
+  },
+  "sha256_arquivos": {
+    "docs/registro_previo_escala_fundo.md": "cb3b2d949cd95e9a459d5051b1fff76d841ead15e6496905b1591996c90fb0aa",
+    "docs/resultados_escalas_x1_x10_x100_ULTIMAVERSAOFINAL_FONTEDEVERDADE.xlsx": "1f1bf1188aba17bcf9935715b8be06aee84370fc1e0525822aabbf67848c3e74",
+    "output/ablacao_v4/descritivo_estrato_recompensa.csv": "ddca1d8f494820ab53e811f3b14974fa91a4cd586aa50ec8b80673a8b1f68eff",
+    "output/ablacao_v4/descritivo_subgrupo.csv": "024ee2156e5bbd4f82884b9fbf8d4f67ae5e83d1bb9567565ae9a72719420104",
+    "output/ablacao_v4/duplicatas_teste.csv": "6b2e539ba921540e8feff3867f1f52dff82c25c88e0d301029a24339eea45d92",
+    "output/ablacao_v4/mapeamento_colunas.csv": "36a944ce2cb5e72cf45ac565f3e5b7a3ff5cb4efafc71d2e60543a589da801b6",
+    "output/ablacao_v4/mcnemar_c7_vs_melhor_isolada.csv": "ff8ade30a245246256d2d5a8eb4d42ea665d17c6730d2adf6ddc4b93f2e9d5f5",
+    "output/ablacao_v4/mcnemar_dedup.csv": "acdb9f66cf38e7f05f67b67c04d4d62ad252fd7f9e3da5ab2744505c2fe8689d",
+    "output/ablacao_v4/metricas_c1_c7.csv": "12f5bfaebc70911d10e2cf4ff4e5817bad80543348590c0c50d8006f4cf3be22",
+    "output/ablacao_v4/vazamento_treino_teste.csv": "ac81c8d7f52fc8b1d3cc0a5c4d151f9923583e91760c4b423f522d27e67facb1",
+    "output/ablacao_v4_escala1/descritivo_estrato_recompensa.csv": "d2848290db7a107a947c0a4e8c3efde8b6810bb9c439553569a0b1a19947c910",
+    "output/ablacao_v4_escala1/descritivo_subgrupo.csv": "00270d84ea581cfbef761723774e08fb1c25008ccafa841586b0196f7f6eb618",
+    "output/ablacao_v4_escala1/duplicatas_teste.csv": "3c4a4ed49dfae2d00812233c8659bf2342c915f7b5d68e61bb407c1e96d7e09f",
+    "output/ablacao_v4_escala1/mapeamento_colunas.csv": "36a944ce2cb5e72cf45ac565f3e5b7a3ff5cb4efafc71d2e60543a589da801b6",
+    "output/ablacao_v4_escala1/mcnemar_c7_vs_melhor_isolada.csv": "585f70ba9cce36112a86b49d2bd2f0f1d29201091302b66e5ea888c0b0ba3dbd",
+    "output/ablacao_v4_escala1/mcnemar_dedup.csv": "8504b4365e1014b712551c5dc61d20aa6b8749ed729a4a6c4606a5d67db9e88b",
+    "output/ablacao_v4_escala1/metricas_c1_c7.csv": "8e2b14b73637d9f722b0a709415e4df4fcf94a7e5edc92db65026868eccf5920",
+    "output/ablacao_v4_escala1/vazamento_treino_teste.csv": "ec24a53a28aeea7fa8ceec136d43fd3fc6abba477b47ef3c8421828bdc9f5bce",
+    "output/ablacao_v4_escala10/descritivo_estrato_recompensa.csv": "d309b357f992b808962faac7ac2bb00e90bffba4357a8011e1c97183eb07e9c7",
+    "output/ablacao_v4_escala10/descritivo_subgrupo.csv": "3d4c5cdd90a66ce5bd66970b9b9583d90152aa39febcf5417b2b93b52126ab57",
+    "output/ablacao_v4_escala10/duplicatas_teste.csv": "395610bcc72ac0d5d436a03202050b52fbb3dfa4a833953b1af0397303f68c24",
+    "output/ablacao_v4_escala10/mapeamento_colunas.csv": "36a944ce2cb5e72cf45ac565f3e5b7a3ff5cb4efafc71d2e60543a589da801b6",
+    "output/ablacao_v4_escala10/mcnemar_c7_vs_melhor_isolada.csv": "413e144ed0075e75ff83cfa8e263cc26df7ede982cb729ed3e41868feb6e9cf2",
+    "output/ablacao_v4_escala10/mcnemar_dedup.csv": "74c1005d8dffa91a5d305421a042f4348241b8ce9ffe0b356f60bf75bd59c49b",
+    "output/ablacao_v4_escala10/metricas_c1_c7.csv": "7887da7eb7e380ac3943fdf1a3adc3b6793cf04af2823393d279ba1d0b45a81f",
+    "output/ablacao_v4_escala10/vazamento_treino_teste.csv": "ec24a53a28aeea7fa8ceec136d43fd3fc6abba477b47ef3c8421828bdc9f5bce",
+    "output/ablacao_v4_escala100/descritivo_estrato_recompensa.csv": "ce4ea7246fb97f9b1e90b7caf855487efee4aec0f93e15a81672d2619def5c5a",
+    "output/ablacao_v4_escala100/descritivo_subgrupo.csv": "543434335e9ec6fb803c91503c06d014b682468270eb0684af63cdf95e051458",
+    "output/ablacao_v4_escala100/duplicatas_teste.csv": "e3f5515f68f6d82de01bd76d8df48e1f2ee32f69f0fc4ee79cf4747f6ef165c3",
+    "output/ablacao_v4_escala100/mapeamento_colunas.csv": "36a944ce2cb5e72cf45ac565f3e5b7a3ff5cb4efafc71d2e60543a589da801b6",
+    "output/ablacao_v4_escala100/mcnemar_c7_vs_melhor_isolada.csv": "53679832d2fb36b7752405f0a3d3cf826a463b578f339f2eae7144ffc51ac229",
+    "output/ablacao_v4_escala100/mcnemar_dedup.csv": "704d2552dda2b69e1bc867ce0892bb2f222912e010ffea8eec13a23d618ff85e",
+    "output/ablacao_v4_escala100/metricas_c1_c7.csv": "c356f948a7ac2d223690457ad4c9f0f24f494666e56bccc755311a382f494e91",
+    "output/ablacao_v4_escala100/vazamento_treino_teste.csv": "411f140644960dbffff6ab7c13a28ec5ed8d314a4297c313dea28bea7960662f",
+    "output/ablacao_v4_escala10_dt24/descritivo_estrato_recompensa.csv": "675eba158e2abf103b0e3bf1fc68ec21240dc1d3e5dc39f04e3aaf8fdaa79f4f",
+    "output/ablacao_v4_escala10_dt24/descritivo_subgrupo.csv": "4d6e43ca4090a80da2b02584b57c4c57e048899e5e20c2eff571a08e8f04542a",
+    "output/ablacao_v4_escala10_dt24/duplicatas_teste.csv": "e3f5515f68f6d82de01bd76d8df48e1f2ee32f69f0fc4ee79cf4747f6ef165c3",
+    "output/ablacao_v4_escala10_dt24/mapeamento_colunas.csv": "36a944ce2cb5e72cf45ac565f3e5b7a3ff5cb4efafc71d2e60543a589da801b6",
+    "output/ablacao_v4_escala10_dt24/mcnemar_c7_vs_melhor_isolada.csv": "7fd6da4fc1ad291c6fb9ee6de6b16c8611dafa05320bf7541a99fbaa45889b4d",
+    "output/ablacao_v4_escala10_dt24/mcnemar_dedup.csv": "274cc974c65012f27dcccf07ff353454b8487b82944507ffc811b3a3f29471d4",
+    "output/ablacao_v4_escala10_dt24/metricas_c1_c7.csv": "e37b09296c04d676c28e360225f6e91335161c559a4988009080c7df830daa96",
+    "output/ablacao_v4_escala10_dt24/vazamento_treino_teste.csv": "411f140644960dbffff6ab7c13a28ec5ed8d314a4297c313dea28bea7960662f",
+    "output/ablacao_v4_escala1_dt24/descritivo_estrato_recompensa.csv": "aad1536b78bdf092fe056c831937c96b554989849b65daed5ebd81f3e475aaf4",
+    "output/ablacao_v4_escala1_dt24/descritivo_subgrupo.csv": "cd197af503529d523f25070f8b72bcf6277f710156bf241940b05aaf4f77d8fc",
+    "output/ablacao_v4_escala1_dt24/duplicatas_teste.csv": "e3f5515f68f6d82de01bd76d8df48e1f2ee32f69f0fc4ee79cf4747f6ef165c3",
+    "output/ablacao_v4_escala1_dt24/mapeamento_colunas.csv": "36a944ce2cb5e72cf45ac565f3e5b7a3ff5cb4efafc71d2e60543a589da801b6",
+    "output/ablacao_v4_escala1_dt24/mcnemar_c7_vs_melhor_isolada.csv": "a530f63882bcca57dad7a80604e20693a455ac41a650454d0e75a12672cd063f",
+    "output/ablacao_v4_escala1_dt24/mcnemar_dedup.csv": "0974acb726386be1c27a2c0c5eb353753a51e09d4c586e1eab934d8105519dfd",
+    "output/ablacao_v4_escala1_dt24/metricas_c1_c7.csv": "c1d202f9d42bdfd0f2189bb3902412bc4a6babee73c2e182d8e2be144b16956f",
+    "output/ablacao_v4_escala1_dt24/vazamento_treino_teste.csv": "411f140644960dbffff6ab7c13a28ec5ed8d314a4297c313dea28bea7960662f",
+    "output/comparacao_escalas/auc_contagem.csv": "13d77dfaa9bffd8f806be204e814c91eaf27f456a9fb01a65e82679570289e9c",
+    "output/comparacao_escalas/criterio_dedup.csv": "6edc8a44f4b76cf38f9154697af74daac4692ee7239c5964e384f5e5ab773010",
+    "output/comparacao_escalas/criterio_por_escala.csv": "2577bd4672775c3b120ee0d7d24010162393e3323b3f1e0cc962fdfba9041b09",
+    "output/comparacao_escalas/criterio_resumo.csv": "785ade3af959aea9df91a680654cf46394e85b968dad5cd0b5079c6adcaabba1",
+    "output/comparacao_escalas/desempenho_c1_c7.csv": "89cb9188410ec7756b1fbd896699a6ac8750342f29ac1ec52cf6987b4946c386",
+    "output/comparacao_escalas/dispersao_negativas.csv": "d70594eea5d5d1499de16468bf4ff5d05a15713f529f0f7efa17845cf877ebff",
+    "output/comparacao_escalas/estrato_recompensa_por_escala.csv": "e616891b708c7009179297b2cd3e304243bc633fdbb21d407ca660b0e4128098",
+    "output/comparacao_escalas/fracao_b_menor_20.csv": "522d86f7a41c0e1d69d850f2cc992e3599f73003c86d66fc9afcca5b67d01543",
+    "output/comparacao_escalas/integridade_ablacao.csv": "f082bb7f024e31a653eac8c282fc294a4f5ce9e89cff13f89a1ad233e1dde3a8",
+    "output/comparacao_escalas/invariancia.csv": "540ab4bc42a9472604bd220126414ef03cdbfcb1496f61151eae693a4ee6dfad",
+    "output/comparacao_escalas/invariancia_popularidade_alvo.csv": "e6dd95136099e47369da93ba201b46dfbbc0cdbeab59f58568ccef46e3ef9f62",
+    "output/comparacao_escalas/manipulacao_contagem.csv": "e5e2ce24779721a6654c237e688200274fb66d3ef4c0f9e93fb442a4aa8b5427",
+    "output/comparacao_escalas/nan_preenchidos.csv": "03ab8b903ba06c331850ce6d4be8396e17470b3bf2d47c047f1fda82d7f32fca",
+    "output/comparacao_escalas/recall_inativas.csv": "058242aea85ebe9904f5ac38480cc031df4ad4f6e65554710501153b6c3a36dd",
+    "output/comparacao_escalas/resumo.txt": "f37c4394c28096fb2a61882165a9ce213e974fae82840b3cb074dd51c11bce5e",
+    "output/comparacao_escalas/subgrupo_por_escala.csv": "a851006cf145ff7926f56d66dc44efece16501b7f60f13f097740ae6780a58ed",
+    "output/features_agregadas_v4_escala1/FILTRO.json": "7dfb7cb7d6a85634bbe89d0fa3e8263cfd017695591cb60050f3e4d25175bea7",
+    "output/features_agregadas_v4_escala10_dt24/FILTRO.json": "fed2eb06112d7b918d7a5a657fe1fb8cde39f2623a5ce984f81634b84ec3bf60",
+    "output/features_agregadas_v4_escala1_dt24/FILTRO.json": "aa2f2aa3620d0c956cd1370e6b5cb6466d7647fdba07c759527df82cd9a8ac38",
+    "output/logs/ablacao_c1_c7_v4.txt": "51e29f502798187aef473994d26170f3700d6c07ea309091b11ee2507f4376b6",
+    "output/logs/ablacao_c4_v4.txt": "3a269a3ea0a1791896cb4a89c509be4b7249cbf019ccaf953b661ee47c8106fa",
+    "output/logs/ablacao_escala1.txt": "083cb3f71ae5429bd79de30885e7768c35f0329de70b2634a16259d4536e3699",
+    "output/logs/ablacao_escala10.txt": "3c5886bdf30e1bd874f3a8d2fa738bdb998183193418629aabed2861a1ee54a8",
+    "output/logs/ablacao_escala100.txt": "7afc014fccd5b2094f50d765cf37795dbf4c29c6ee94b81efd593b04805c66a3",
+    "output/logs/ablacao_escala10_dt24.txt": "47037fd8884cc986dec7ec417f5f589741ec55bd1617fcc551098a5b3b4f1eb4",
+    "output/logs/ablacao_escala1_dt24.txt": "42309685d662752adea7b30b2017d9b415ea512cb2ce18c28aeb6cc5b7ff70b2",
+    "output/logs/checagem_fundo_v4.txt": "e53d32a4bfa996d02342dc492225510973d2c43c834ddc5ad309f8589ae5cc71",
+    "output/logs/features_agregadas_v4.txt": "f5a23d0eb2bd7925b4867ff6100025273ba333152fb5d7378630d4bb8328a8fe",
+    "output/logs/features_escala10.txt": "ead32843869c5b743abc8bf2cddb95c9ff3abab07b8ec3a1b4648866256e0544",
+    "output/logs/features_escala100.txt": "7dd39c7dc934b240de8c593e7981c9993dbbcf82daa62aca2b45ec0e4d53680f",
+    "output/logs/geracao_escala10.txt": "40c488493dcf008a22bdb5653f69ed7ebfe7f5c83f434a97301229363cdf3ee1",
+    "output/logs/geracao_escala100.txt": "8a26f8455831be307bdc8da65da120e0e8801488395ecc90a3c125b15f492793",
+    "output/logs/m1_cusum_escala1.txt": "db87069b1d5600b8f7c44f9e528c27baf718cc5e64a4b996c086d8274b335106",
+    "output/logs/m1_cusum_escala10.txt": "5a957b81383a9988e7f09c72f5150eaaa4f9b2bef7d15a20842847c20d28ac93",
+    "output/logs/m1_cusum_escala100.txt": "f19e4f90180fba55ba98ec3e24502a3e08cf2f47eb479610264efaa56443cd54",
+    "output/logs/m1_cusum_v4.txt": "d49b21ac68365808a37c00f35c52c578b0d3d0803cc10b1a65285e8320591c7f",
+    "output/logs/m2_xgboost_v4.txt": "c3653d8fff5c64ecca04ee04ce2d8ec56b8342e31ca60f45cef996aa675d0a0b",
+    "output/logs/piloto_escala10.txt": "217d4e369d8a701608e9fc60231641e8c4c647fa5d13bca25fb0c23c3db25bc6",
+    "output/logs/piloto_escala100.txt": "b15d983febf43078015e47e8808f2caa140f775a360086aabc8b967312e8848a"
+  },
+  "ignorados": {
+    "output/logs/ablacao_escala10.txt1=1": {
+      "sha256": "a515b3e2956656618d3a194e070a27006086011e87a3a213e9735431b4d6fe76",
+      "nota": "execução duplicada da ablação ×10 (todos os Δt) em 28/10; mesmas iterações e resultados, diferem só os tempos de treino"
+    }
+  },
+  "notas": {
+    "a": "O M1 de ×1 usou hard links dos seeds 1–2 de dataset_producao_v4 (output/_m1_entrada_escala1), sem copiar os .h5.",
+    "b": "A comparação principal entre escalas é em Δt=24; os demais Δt (0 e 2) são descritivos.",
+    "c": "output/, manifesto*.db e mlflow.db não estão no git."
+  }
+}
