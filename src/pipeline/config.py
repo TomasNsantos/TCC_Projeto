@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from src.generator.adversarial_mode import MODOS_FONTE_B
+
 N_JANELAS_POR_CLASSE_PADRAO: int = 1000
 """Janelas por classe (PLANO §5.2.4: "1.000 janelas... por classe") — único
 valor nesta tarefa com lastro direto no PLANO; todo o resto em
@@ -153,6 +155,13 @@ ou inserir no meio muda os dados gerados. Níveis novos só no fim."""
 
 DELTA_T_V5: float = 24.0
 """Único Δt aceito com sementes v5 (docs/desenho_v5.md, §3)."""
+
+ROTULO_REFERENCIA = 0x52454631
+ROTULO_LEITURA = 0x4C454954
+"""Rótulos de ``semente_rotulada``: a referência da Fonte C
+(``features_agregadas``) e a leitura única do oráculo (``geracao``). Os filhos
+criados por ``.spawn()`` são numerados 0, 1, 2…, então rótulos grandes não
+colidem com nenhum deles. Mudar um valor muda todos os sorteios dele."""
 
 SEEDS_PRODUCAO_V5: list[int] = list(range(1, 11))
 """Seeds de topo da rodada v5 (docs/desenho_v5.md, §3)."""
@@ -342,6 +351,9 @@ class ParametrosPopulacionaisStub:
         reproduz os datasets existentes; a rodada v5 passa ``"v5"``
         explicitamente. Mesma ressalva do campo acima: é uma opção de
         composição do gerador, não um parâmetro populacional.
+    modo_fonte_b : str
+        Eventos do contrato na Fonte B (``MODOS_FONTE_B``). Default
+        ``"por_desembolso"`` reproduz os datasets existentes. Mesma ressalva.
     """
 
     n_agentes: int = 500
@@ -355,6 +367,7 @@ class ParametrosPopulacionaisStub:
     alpha_popularidade: float | None = None
     superpor_trafego_fundo_positiva: bool = False
     versao_sementes: str = "v4"
+    modo_fonte_b: str = "por_desembolso"
 
     def __post_init__(self) -> None:
         if self.eleitores_por_secao is not None:
@@ -382,6 +395,8 @@ class ParametrosPopulacionaisStub:
                 "aceitos silenciosamente sem esta checagem explícita."
             )
         _validar_versao_sementes(self.versao_sementes)
+        if self.modo_fonte_b not in MODOS_FONTE_B:
+            raise ValueError(f"modo_fonte_b deve ser um de {MODOS_FONTE_B}, recebido {self.modo_fonte_b!r}.")
 
 
 @dataclass
@@ -546,6 +561,12 @@ def indices_celula_v5(recompensa: float, rho: float) -> tuple[int, int]:
         Se algum valor não estiver na tupla correspondente.
     """
     return _posicao(recompensa, RECOMPENSAS_V5, "recompensa"), _posicao(rho, RHOS_V5, "rho")
+
+
+def semente_rotulada(semente: np.random.SeedSequence, rotulo: int) -> np.random.SeedSequence:
+    """Semente derivada de ``semente`` sem chamar ``.spawn()``, que mudaria as
+    sementes derivadas depois dela."""
+    return np.random.SeedSequence(entropy=semente.entropy, spawn_key=(*semente.spawn_key, rotulo))
 
 
 def derivar_seeds(

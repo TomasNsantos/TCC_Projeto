@@ -20,11 +20,13 @@ from src.generator.normal_mode.trafego import gerar_fonte_a_normal, gerar_fonte_
 from src.pipeline.config import (
     JANELA_TRAFEGO_FUNDO_QUANDO_DELTA_T_ZERO,
     K_RESULTADO_ALVO,
+    ROTULO_LEITURA,
     ParametrosPopulacionaisStub,
     ParametrosStubGeracao,
     derivar_seeds,
     indices_celula_v5,
     run_id,
+    semente_rotulada,
 )
 from src.pipeline.runner import GerarParDeClasses
 from src.pipeline.storage import JanelaNegativa, JanelaPositiva, VotosJanela, escrever_run_hdf5
@@ -311,6 +313,10 @@ def gerar_par_de_classes_real(
     candidato, o vetor p e ``candidato_alvo`` (ver ``storage.VotosJanela``).
     São lidos do modelo depois de cada cenário, sem nenhuma seed nova.
 
+    **Com ``modo_fonte_b="leitura_unica"``**, a semente da leitura deriva de
+    ``seed_fonte_b`` por ``semente_rotulada``, sem spawn. Os dois modos são
+    pareados: só os eventos do contrato na Fonte B diferem.
+
     Falhas são capturadas por janela individual, não abortam o lote — só
     propaga (`RuntimeError`) se TODAS as janelas de uma classe falharem
     (sinal de erro sistemático, não pontual).
@@ -415,6 +421,8 @@ def gerar_par_de_classes_real(
                 stub_geracao.tau_kendall,
                 _seed_sequence_para_int(seed_fonte_b),
                 random_state_pi=seed_pi_positiva,
+                modo_fonte_b=populacionais.modo_fonte_b,
+                random_state_leitura=semente_rotulada(seed_fonte_b, ROTULO_LEITURA),
             )
 
             if populacionais.superpor_trafego_fundo_positiva:

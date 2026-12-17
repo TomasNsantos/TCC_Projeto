@@ -3,6 +3,7 @@ expandem a grade, checam recusas e conferem o stub escalado."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -67,6 +68,12 @@ def test_run_ids_do_dry_run_estao_nos_nomes_do_v4(escala: int) -> None:
 
 def test_escalar_stub_1_reproduz_o_stub_do_v4() -> None:
     assert g.escalar_stub(1) == montar_stub_geracao()
+
+
+def test_escalar_stub_com_escala_propria_para_b() -> None:
+    base, esc = montar_stub_geracao(), g.escalar_stub(1, 0.1)
+    assert esc == dataclasses.replace(base, taxa_fonte_b=base.taxa_fonte_b * 0.1)
+    assert g.escalar_stub(10, 10) == g.escalar_stub(10)
 
 
 @pytest.mark.parametrize("escala", [10, 100])

@@ -67,6 +67,7 @@ import pandas as pd
 from scipy.stats import kendalltau
 
 from src.pipeline.binning import bin_janelas
+from src.pipeline.config import ROTULO_REFERENCIA, semente_rotulada
 from src.pipeline.loader import TABELA_VOTOS, carregar_arquivo
 from src.pipeline.storage import PREFIXO_POPULARIDADE_CANDIDATO
 
@@ -87,11 +88,6 @@ o dobro disso."""
 P_REF = 0.2
 """Popularidade em que σ é definido. Para outro p, o desvio da referência é
 `sqrt(p * (1 - p) / (kappa + 1))`."""
-
-ROTULO_REFERENCIA = 0x52454631
-"""Último elemento do `spawn_key` da semente da referência. Os filhos criados
-por `.spawn()` na geração são numerados 0, 1, 2…, então um rótulo grande não
-colide com nenhum deles. Mudar este valor muda todas as referências."""
 
 PREFIXO_FONTE_C_ANTIGA = "fonte_c_antiga_"
 SUFIXOS_REFERENCIA = {"boa": "_ref_boa", "ruim": "_ref_ruim"}
@@ -462,7 +458,7 @@ def seed_sequence_de_repr(texto: str) -> np.random.SeedSequence:
 def semente_da_referencia(seed_modelo: np.random.SeedSequence) -> np.random.SeedSequence:
     """Semente da referência da janela, derivada de `seed_modelo` sem chamar
     `.spawn()` (que mudaria as demais sementes)."""
-    return np.random.SeedSequence(entropy=seed_modelo.entropy, spawn_key=(*seed_modelo.spawn_key, ROTULO_REFERENCIA))
+    return semente_rotulada(seed_modelo, ROTULO_REFERENCIA)
 
 
 def sortear_referencia(seed_modelo: np.random.SeedSequence, p: np.ndarray, sigma: float) -> np.ndarray:

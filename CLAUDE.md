@@ -2724,3 +2724,12 @@ Desenho: `docs/desenho_v5.md` (§1 e ajustes 4, 6, 7, 8). A Fonte C do v4 é a f
 - **Pareamento das referências** (para o texto do registro): a boa e a ruim usam a mesma semente, mas os erros r − p têm correlação ≈ 0,92, não 1 (medida em 6.000 janelas com p ~ Dirichlet(1,…,1), n = 5). Quando κ·pᵢ < 1, o amostrador do NumPy consome outra quantidade de números aleatórios.
 - **`candidato_alvo`, `popularidade_alvo` e p são só metadados:** nunca entram em `"features"`.
 - **Ablação:** C3/C5/C6/C7 usam uma única referência (`--referencia-fonte-c`, padrão boa); `C3_antiga` é descritiva. O critério impresso ainda é o do v4. `rodar_m2_grid_completo.py` recusa features v5, porque juntaria as três Fontes C. `comparar_escalas.py` espera `fonte_c_media` e precisa ser adaptado na tarefa de avaliação.
+
+## Leitura única do oráculo e fundo de B com escala própria — v5, Tarefas 3 e 4 (17/12/2026)
+Desenho: `docs/desenho_v5.md` (§2 e §3).
+- **`modo_fonte_b`** (`ParametrosPopulacionaisStub`): `"por_desembolso"` (padrão) é o comportamento até o v4. Em `"leitura_unica"`, cada contrato implantado emite um evento na Fonte B: U(0, min(1 h, primeiro pagamento)) se ativo, U(0, 1 h) se inativo. A cópula não é chamada. A classe negativa não muda.
+- **Primeiro pagamento** é o real, antes da máscara π, para a Fonte B continuar idêntica entre níveis de π.
+- **Modos pareados:** a semente da leitura vem de `seed_fonte_b` com `ROTULO_LEITURA` (`semente_rotulada`, sem spawn). Fonte A, Fonte C, votos, p, ativação e fundo de B são idênticos entre os modos.
+- **Escala do fundo de B:** `escalar_stub(escala, escala_fundo_b)`. O oráculo esparso é A em ×1 e B em ×0,1.
+- **`scripts/gerar_dataset_v5.py`:** `--modo-fonte-b` obrigatório e `--escala-fundo-b` opcional. Cada cenário tem a sua pasta (`piloto_v5_{modo}_A{escala}_B{escala_b}`), porque o nome dos `.h5` não distingue modo nem escala.
+- **Limitação a declarar:** na leitura única, toda positiva tem ao menos um evento em B, então `fonte_b_vazia` só ocorre em negativas. Vem de o fundo não incluir leituras legítimas ligadas à eleição, e pesa mais no oráculo esparso, onde P(fundo vazio) = e^(−2,4) ≈ 9%.

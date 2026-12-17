@@ -241,6 +241,20 @@ def test_semente_da_referencia_nao_gasta_nem_repete_spawns() -> None:
     assert tuple(referencia.generate_state(4)) not in {tuple(s.generate_state(4)) for s in (semente, *filhos)}
 
 
+def test_valores_fixos_da_referencia() -> None:
+    """Calculados no commit f4af0cb, antes de ``semente_rotulada`` existir. Se
+    falhar, todas as referências da v5 mudaram."""
+    semente = np.random.SeedSequence([3, 1, 2, 1]).spawn(8)[7].spawn(2)[0]
+    assert semente_da_referencia(semente).generate_state(4).tolist() == [1544931791, 3289848969, 1309775959, 790256994]
+    p = [0.05, 0.4, 0.2, 0.3, 0.05]
+    esperado = {
+        0.035: [0.03730002444985841, 0.4309049655247931, 0.1766486395661188, 0.3165902301849586, 0.0385561402742711],
+        0.07: [0.02324636333289601, 0.46506741496277293, 0.15296288189193477, 0.33354907666259564, 0.025174263149800747],
+    }
+    for sigma, r in esperado.items():
+        np.testing.assert_allclose(sortear_referencia(semente, p, sigma), r, rtol=1e-12)
+
+
 # --- (h) vazamento e recusas ----------------------------------------------
 
 

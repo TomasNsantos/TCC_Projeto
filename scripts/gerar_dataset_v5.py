@@ -1,16 +1,21 @@
 r"""Grade e piloto da rodada v5 (``docs/desenho_v5.md``): Δt = 24 h, 10 seeds e
 semente por célula (recompensa × ρ).
 
-NÃO há modo de geração completa: a Fonte C nova e a leitura única ainda não
-existem, e o desenho proíbe gerar dados de produção antes do registro.
+NÃO há modo de geração completa: o desenho proíbe gerar dados de produção antes
+do registro.
 
-``--versao-sementes`` é obrigatório e fica gravado no ``METADATA.json``.
+``--versao-sementes`` e ``--modo-fonte-b`` são obrigatórios e ficam gravados no
+``METADATA.json``, com as duas escalas do fundo.
 
-Uso (a partir da raiz do projeto):
-    python -m scripts.gerar_dataset_v5 --versao-sementes v5 --escala 1 --dry-run
-    python -m scripts.gerar_dataset_v5 --versao-sementes v5 --escala 10 --piloto 4
+Uso (a partir da raiz do projeto), por cenário do desenho:
+    principal:         --modo-fonte-b leitura_unica --escala {1,10,100}
+    braço comparativo: --modo-fonte-b por_desembolso --escala 1
+    oráculo esparso:   --modo-fonte-b leitura_unica --escala 1 --escala-fundo-b 0.1
 
-Saída do piloto: ``output/piloto_v5_escala{M}/`` (fora da análise).
+    python -m scripts.gerar_dataset_v5 --versao-sementes v5 --modo-fonte-b leitura_unica --escala 1 --dry-run
+
+Saída do piloto (fora da análise): ``output/piloto_v5_{modo}_A{escala}_B{escala do fundo de B}/``.
+O nome dos ``.h5`` não distingue modo nem escala; só a pasta e o METADATA.
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ from scripts.gerar_dataset_escala import (
     verificar_pasta_livre,
 )
 from scripts.gerar_dataset_producao_v4 import _git_commit_atual, _git_dirty, montar_populacionais, verificar_espaco_disco
+from src.generator.adversarial_mode import MODOS_FONTE_B
 from src.pipeline.config import (
     DELTA_T_V5,
     N_JANELAS_POR_CLASSE_PADRAO,
@@ -45,6 +51,7 @@ from src.pipeline.config import (
 from src.pipeline.geracao import criar_gerador_real
 
 ESCALAS_V5 = (1, 10, 100)
+ESCALAS_FUNDO_B_V5 = (0.1, 1.0, 10.0, 100.0)
 PI_V5: tuple[float, ...] = (0.0, 0.5, 0.75, 0.9, 0.95)
 
 _ESPACO_LIVRE_MINIMO_PILOTO_GB = 5.0
@@ -63,18 +70,27 @@ def montar_grade_v5() -> GradeFatorial:
     )
 
 
-def montar_populacionais_v5(versao_sementes: str) -> ParametrosPopulacionaisStub:
-    """Parâmetros do v4 com a versão de sementes pedida."""
-    return dataclasses.replace(montar_populacionais(), versao_sementes=versao_sementes)
+def montar_populacionais_v5(versao_sementes: str, modo_fonte_b: str = "por_desembolso") -> ParametrosPopulacionaisStub:
+    """Parâmetros do v4 com a versão de sementes e o modo da Fonte B pedidos."""
+    return dataclasses.replace(montar_populacionais(), versao_sementes=versao_sementes, modo_fonte_b=modo_fonte_b)
 
 
-def montar_metadata(escala: int, versao_sementes: str, celulas: list[dict], n_janelas: int) -> dict:
-    stub = escalar_stub(escala)
-    populacionais = montar_populacionais_v5(versao_sementes)
+def nome_da_pasta(modo_fonte_b: str, escala: float, escala_fundo_b: float) -> str:
+    """Uma pasta por cenário, para que nunca se misturem."""
+    return f"piloto_v5_{modo_fonte_b}_A{escala:g}_B{escala_fundo_b:g}"
+
+
+def montar_metadata(
+    escala: int, escala_fundo_b: float, versao_sementes: str, modo_fonte_b: str, celulas: list[dict], n_janelas: int
+) -> dict:
+    stub = escalar_stub(escala, escala_fundo_b)
+    populacionais = montar_populacionais_v5(versao_sementes, modo_fonte_b)
     return {
         "modo": "piloto",
         "versao_sementes": populacionais.versao_sementes,
+        "modo_fonte_b": populacionais.modo_fonte_b,
         "escala": escala,
+        "escala_fundo_b": escala_fundo_b,
         "parametros_geracao": vars(stub),
         "alpha_popularidade": populacionais.alpha_popularidade,
         "superpor_trafego_fundo_positiva": populacionais.superpor_trafego_fundo_positiva,
@@ -89,21 +105,27 @@ def montar_metadata(escala: int, versao_sementes: str, celulas: list[dict], n_ja
 def rodar_piloto(
     escala: int,
     versao_sementes: str,
+    modo_fonte_b: str,
     n: int,
+    escala_fundo_b: float | None = None,
     n_janelas: int = N_JANELAS_POR_CLASSE_PADRAO,
     raiz: Path = Path("output"),
 ) -> Path:
-    """Gera ``n`` arquivos em série, sem manifesto nem MLflow, e devolve a pasta."""
+    """Gera ``n`` arquivos em série, sem manifesto nem MLflow, e devolve a
+    pasta. ``escala_fundo_b=None`` usa ``escala`` também no fundo da Fonte B."""
+    escala_b = escala if escala_fundo_b is None else escala_fundo_b
     celulas = selecionar_celulas_piloto(expandir_grade(montar_grade_v5()), n)
-    diretorio = raiz / f"piloto_v5_escala{escala}"
+    diretorio = raiz / nome_da_pasta(modo_fonte_b, escala, escala_b)
     caminho_metadata = diretorio / "METADATA.json"
     verificar_pasta_livre(diretorio, caminho_metadata, retomar=False)
     verificar_espaco_disco(raiz, _ESPACO_LIVRE_MINIMO_PILOTO_GB)
     diretorio.mkdir(parents=True, exist_ok=True)
-    metadata = montar_metadata(escala, versao_sementes, celulas, n_janelas)
+    metadata = montar_metadata(escala, escala_b, versao_sementes, modo_fonte_b, celulas, n_janelas)
     caminho_metadata.write_text(json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    gerador = criar_gerador_real(montar_populacionais_v5(versao_sementes), escalar_stub(escala), diretorio)
+    gerador = criar_gerador_real(
+        montar_populacionais_v5(versao_sementes, modo_fonte_b), escalar_stub(escala, escala_b), diretorio
+    )
     for c in celulas:
         t0 = time.perf_counter()
         resultado = gerador({k: v for k, v in c.items() if k != "seed"}, c["seed"], n_janelas)
@@ -117,12 +139,16 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--versao-sementes", choices=VERSOES_SEMENTES, required=True,
                         help="Derivação de sementes; sem padrão, para a escolha ser sempre explícita.")
+    parser.add_argument("--modo-fonte-b", choices=MODOS_FONTE_B, required=True,
+                        help="Eventos do contrato na Fonte B; sem padrão, pelo mesmo motivo.")
     parser.add_argument("--escala", type=int, choices=ESCALAS_V5, required=True,
-                        help="Fator M aplicado a taxa_fonte_a e taxa_fonte_b.")
+                        help="Fator M do tráfego de fundo (taxa_fonte_a e, sem --escala-fundo-b, taxa_fonte_b).")
+    parser.add_argument("--escala-fundo-b", type=float, choices=ESCALAS_FUNDO_B_V5, default=None,
+                        help="Fator do fundo da Fonte B, se diferente de --escala (oráculo esparso: 0.1).")
     parser.add_argument("--delta-t", type=float, default=DELTA_T_V5, help="Δt em horas; a v5 só aceita 24.")
     modo = parser.add_mutually_exclusive_group(required=True)
     modo.add_argument("--dry-run", action="store_true", help="Lista as células e o total; não cria nada.")
-    modo.add_argument("--piloto", type=int, metavar="N", help="Gera N arquivos em output/piloto_v5_escala{M}/.")
+    modo.add_argument("--piloto", type=int, metavar="N", help="Gera N arquivos na pasta do cenário, em output/.")
     return parser.parse_args(argv)
 
 
@@ -138,12 +164,15 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.dry_run:
         combinacoes = expandir_grade(montar_grade_v5())
-        print(f"=== DRY-RUN v5 ×{args.escala}: Δt={DELTA_T_V5:g}, sementes={args.versao_sementes}, seeds={SEEDS_PRODUCAO_V5} ===")
+        escala_b = args.escala if args.escala_fundo_b is None else args.escala_fundo_b
+        print(f"=== DRY-RUN v5: Fonte B {args.modo_fonte_b}, fundo A ×{args.escala:g} e B ×{escala_b:g}, "
+              f"Δt={DELTA_T_V5:g}, sementes={args.versao_sementes}, seeds={SEEDS_PRODUCAO_V5} ===")
+        print(f"Pasta do piloto: output/{nome_da_pasta(args.modo_fonte_b, args.escala, escala_b)}")
         for c in combinacoes:
             print(run_id_da_combinacao(c))
         print(f"Total: {len(combinacoes)} células")
         return
-    diretorio = rodar_piloto(args.escala, args.versao_sementes, args.piloto)
+    diretorio = rodar_piloto(args.escala, args.versao_sementes, args.modo_fonte_b, args.piloto, args.escala_fundo_b)
     print(f"Piloto gravado em {diretorio}")
 
 

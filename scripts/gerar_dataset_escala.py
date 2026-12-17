@@ -85,15 +85,17 @@ _CAMPOS_METADATA_COMPARAVEIS = (
 )
 
 
-def escalar_stub(escala: float) -> ParametrosStubGeracao:
+def escalar_stub(escala: float, escala_fundo_b: float | None = None) -> ParametrosStubGeracao:
     """Stub do v4 com ``taxa_fonte_a`` e ``taxa_fonte_b`` multiplicadas por
     ``escala``. Volume por evento e ``tau_kendall`` permanecem os do v4;
-    ``escalar_stub(1)`` reproduz ``montar_stub_geracao()`` do v4."""
+    ``escalar_stub(1)`` reproduz ``montar_stub_geracao()`` do v4.
+    ``escala_fundo_b`` dá à Fonte B uma escala própria (v5, "oráculo
+    esparso"); ``None`` usa ``escala`` nas duas."""
     return ParametrosStubGeracao(
         tau_kendall=TAU_KENDALL,
         taxa_fonte_a=TAXA_FONTE_A_PLACEHOLDER * escala,
         volume_medio_fonte_a=VOLUME_MEDIO_FONTE_A_PLACEHOLDER,
-        taxa_fonte_b=TAXA_FONTE_B_PLACEHOLDER * escala,
+        taxa_fonte_b=TAXA_FONTE_B_PLACEHOLDER * (escala if escala_fundo_b is None else escala_fundo_b),
     )
 
 
