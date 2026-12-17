@@ -27,7 +27,7 @@ from src.pipeline.config import (
     run_id,
 )
 from src.pipeline.runner import GerarParDeClasses
-from src.pipeline.storage import JanelaNegativa, JanelaPositiva, escrever_run_hdf5
+from src.pipeline.storage import JanelaNegativa, JanelaPositiva, VotosJanela, escrever_run_hdf5
 
 _EIXOS_GRADE = ("g", "pi", "delta_t", "recompensa", "rho", "beta")
 
@@ -65,6 +65,17 @@ def _janela_trafego_fundo(delta_t: float) -> float:
     if delta_t == 0.0:
         return JANELA_TRAFEGO_FUNDO_QUANDO_DELTA_T_ZERO
     return delta_t
+
+
+def _votos_da_janela(modelo: ElectionModel, pesos_popularidade: np.ndarray | None) -> VotosJanela:
+    """Votos finais, p e candidato-alvo de um modelo já executado (v5). Sem
+    Dirichlet, p é uniforme — o valor implícito do sorteio do voto de base."""
+    n = modelo.n_candidatos
+    return VotosJanela(
+        votos=modelo.votos_por_secao_e_candidato(),
+        pesos_popularidade=pesos_popularidade if pesos_popularidade is not None else np.full(n, 1.0 / n),
+        candidato_alvo=modelo.candidato_alvo,
+    )
 
 
 def gerar_par_de_classes_real(
@@ -296,6 +307,10 @@ def gerar_par_de_classes_real(
     retrocompatibilidade estrita já usado por `alpha_popularidade=None`/
     `candidato_alvo` int explícito.
 
+    **Com ``versao_sementes="v5"``**, grava também os votos por seção e
+    candidato, o vetor p e ``candidato_alvo`` (ver ``storage.VotosJanela``).
+    São lidos do modelo depois de cada cenário, sem nenhuma seed nova.
+
     Falhas são capturadas por janela individual, não abortam o lote — só
     propaga (`RuntimeError`) se TODAS as janelas de uma classe falharem
     (sinal de erro sistemático, não pontual).
@@ -350,6 +365,10 @@ def gerar_par_de_classes_real(
         argumentos_semente |= {"idx_recompensa": idx_recompensa, "idx_rho": idx_rho, "delta_t": params["delta_t"]}
     seeds_positivas = derivar_seeds(seed, n_janelas, "positiva", **argumentos_semente)
     seeds_negativas = derivar_seeds(seed, n_janelas, "negativa", **argumentos_semente)
+
+    grava_votos = populacionais.versao_sementes == "v5"
+    votos_positivas: dict[int, VotosJanela] = {}
+    votos_negativas: dict[int, VotosJanela] = {}
 
     janelas_positivas: list[JanelaPositiva] = []
     popularidade_alvo_positivas: dict[int, float] = {}
@@ -418,7 +437,10 @@ def gerar_par_de_classes_real(
                     fonte_b=fundir_fonte_b(fundo_b, cenario.fonte_b),
                 )
 
+            votos_janela = _votos_da_janela(modelo, pesos_popularidade) if grava_votos else None
             janelas_positivas.append((window_id, cenario, seed_modelo, seed_fonte_b))
+            if votos_janela is not None:
+                votos_positivas[window_id] = votos_janela
             popularidade_alvo_positivas[window_id] = (
                 float(pesos_popularidade[candidato_alvo])
                 if pesos_popularidade is not None
@@ -485,7 +507,10 @@ def gerar_par_de_classes_real(
                 random_state_fonte_b=seed_fonte_b,
                 random_state_pi=seed_pi_negativa,
             )
+            votos_janela = _votos_da_janela(modelo, pesos_popularidade) if grava_votos else None
             janelas_negativas.append((window_id, cenario, seed_modelo, seed_fonte_b))
+            if votos_janela is not None:
+                votos_negativas[window_id] = votos_janela
             popularidade_alvo_negativas[window_id] = (
                 float(pesos_popularidade[candidato_alvo])
                 if pesos_popularidade is not None
@@ -511,6 +536,9 @@ def gerar_par_de_classes_real(
         janelas_negativas,
         popularidade_alvo_positivas=popularidade_alvo_positivas,
         popularidade_alvo_negativas=popularidade_alvo_negativas,
+        votos_positivas=votos_positivas if grava_votos else None,
+        votos_negativas=votos_negativas if grava_votos else None,
+        n_candidatos=populacionais.n_candidatos if grava_votos else None,
     )
 
     n_contrato_nao_ativado = sum(1 for _, cenario, _, _ in janelas_positivas if not cenario.contrato_ativado)

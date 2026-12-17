@@ -40,6 +40,10 @@ _TABELAS_FONTE = ("fonte_a", "fonte_b", "fonte_c_secao", "fonte_c_municipio", "f
 """Tabelas que recebem join com metadados_janela. Não inclui a própria
 `metadados_janela` (é a base do join, não algo que se junta a si mesma)."""
 
+TABELA_VOTOS = "votos_candidato"
+"""Só existe em arquivos da v5. ``carregar_arquivo`` a devolve quando
+presente; ``carregar_diretorio`` só quando pedida em ``tabelas``."""
+
 _CHAVE_JANELA = ["classe", "window_id"]
 """Chave composta do join — `window_id` sozinho NÃO identifica uma janela
 unicamente (é um índice por classe, `0..n_janelas-1` em cada uma
@@ -52,7 +56,7 @@ COLUNAS_METADADO_CENARIO = ("beta", "delta_t", "g", "pi", "recompensa", "rho", "
 consumidor de M1/M2/M3 deve excluir estas colunas (junto com
 `COLUNAS_METADADO_JANELA`) antes de treinar um modelo."""
 
-COLUNAS_METADADO_JANELA = ("classe", "window_id", "split", "grupo", "contrato_ativado", "popularidade_alvo")
+COLUNAS_METADADO_JANELA = ("classe", "window_id", "split", "grupo", "contrato_ativado", "popularidade_alvo", "candidato_alvo")
 """Colunas de identificação/filtro da janela (Requisito 5) — `grupo` e
 `split` devem estar disponíveis para filtro/agrupamento, mas não são
 features. `contrato_ativado` é mantida (não é um metadado de cenário, mas
@@ -63,7 +67,11 @@ popularidade entre candidatos — ver CLAUDE.md e `storage.py`) é metadado
 pelo mesmo motivo que `candidato_alvo`/`pi`/`delta_t` o são: conhecê-la
 de antemão tornaria a detecção trivial, não é algo que um detector real
 teria acesso. Nunca deve entrar no vetor de features do M2 — ver
-`features_agregadas._COLUNAS_METADADO_JANELA_AGREGADA`."""
+`features_agregadas._COLUNAS_METADADO_JANELA_AGREGADA`. `candidato_alvo`
+(v5) é só para auditoria, pelo mesmo motivo; NaN em arquivos anteriores. Na
+v5, `metadados_janela` tem ainda o vetor p, em colunas com o prefixo
+`storage.PREFIXO_POPULARIDADE_CANDIDATO` (uma por candidato), que também não
+são features."""
 
 
 @dataclass(frozen=True)
@@ -187,6 +195,8 @@ def _metadados_com_grupo(caminho: Path) -> pd.DataFrame:
         # esta coluna em metadados_janela -- NaN, não erro, mesmo padrão
         # de ausência já usado para contrato_ativado na classe negativa.
         md["popularidade_alvo"] = float("nan")
+    if "candidato_alvo" not in md.columns:  # arquivos anteriores à v5
+        md["candidato_alvo"] = float("nan")
     return md
 
 
@@ -225,7 +235,8 @@ def carregar_arquivo(caminho: Path) -> dict[str, pd.DataFrame]:
         de metadados_janela com a fonte correspondente — uma janela sem
         nenhuma linha naquela fonte simplesmente não aparece na tabela
         daquela fonte (não há linha "vazia" artificial), mas continua
-        presente em `metadados_janela`.
+        presente em `metadados_janela`. Arquivos da v5 trazem também
+        ``"votos_candidato"``.
     """
     metadados = _metadados_com_grupo(caminho)
     params = extrair_parametros_cenario(caminho)
@@ -239,7 +250,9 @@ def carregar_arquivo(caminho: Path) -> dict[str, pd.DataFrame]:
     chave_para_join = metadados[colunas_join]
 
     resultado: dict[str, pd.DataFrame] = {"metadados_janela": metadados}
-    for tabela in _TABELAS_FONTE:
+    with pd.HDFStore(str(caminho), mode="r") as store:
+        tem_votos = TABELA_VOTOS in store
+    for tabela in (*_TABELAS_FONTE, TABELA_VOTOS) if tem_votos else _TABELAS_FONTE:
         bruta = pd.read_hdf(caminho, tabela)
         # inner join: uma janela sem linha nesta fonte simplesmente não
         # aparece aqui — a lista completa de janelas continua em

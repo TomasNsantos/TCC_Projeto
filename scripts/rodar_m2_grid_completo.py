@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.pipeline.features_agregadas import PREFIXO_FONTE_C_ANTIGA
 from src.pipeline.m2_xgboost import (
     amostrar_para_shap,
     calcular_metricas_m2,
@@ -72,6 +73,9 @@ def main(diretorio_entrada: Path) -> None:
     print(f"  carregado em {time.perf_counter() - t0:.2f}s -- {len(features)} linhas totais")
     print()
 
+    if any(c.startswith(PREFIXO_FONTE_C_ANTIGA) for c in features.columns):
+        raise SystemExit("Features da v5: este script treina com todas as colunas e juntaria a Fonte C nova (boa e ruim) "
+                         "com a antiga. Use scripts/ablacao_c1_c7_m2.py.")
     x_completo, y_completo = preparar_matriz_treino(features, metadados)
 
     mascara_train = (metadados["split"] == "train").to_numpy()

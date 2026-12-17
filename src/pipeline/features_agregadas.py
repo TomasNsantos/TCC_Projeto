@@ -17,6 +17,11 @@ features de M2 sem re-extração):
   (Fonte B não tem dimensão de magnitude).
 - `extrair_features_coordenacao` — τ_Kendall(A,B) via binning + correlação
   cruzada A↔B em lag τ (Camada 3 do PLANO, poder discriminativo alto).
+- `extrair_features_fonte_c_nova` — só em arquivos da v5: maior desvio
+  positivo e variação total entre o resultado agregado e uma referência
+  simulada, sem usar o candidato-alvo (docs/desenho_v5.md, §1). Nesses
+  arquivos o bloco abaixo sai com o prefixo `fonte_c_antiga_`, só para
+  comparação.
 - `extrair_features_bloco_c` — wrapper genérico de agregação
   (mean/min/max/std/count) sobre `fracao_candidato_alvo`, mesma função
   para `fonte_c_secao` (N=5 hoje) e `fonte_c_municipio`/`fonte_c_estado`
@@ -52,6 +57,9 @@ skew/momentos de Fonte C.
 
 from __future__ import annotations
 
+import ast
+import math
+import re
 from pathlib import Path
 
 import numpy as np
@@ -59,7 +67,8 @@ import pandas as pd
 from scipy.stats import kendalltau
 
 from src.pipeline.binning import bin_janelas
-from src.pipeline.loader import carregar_arquivo
+from src.pipeline.loader import TABELA_VOTOS, carregar_arquivo
+from src.pipeline.storage import PREFIXO_POPULARIDADE_CANDIDATO
 
 _LAG_MAXIMO_CORRELACAO_CRUZADA = 6
 """Teto do alcance de busca de lag na correlação cruzada A↔B
@@ -68,6 +77,26 @@ _LAG_MAXIMO_CORRELACAO_CRUZADA = 6
 lag efetivo usado por janela é `min(n_timesteps - 1,
 _LAG_MAXIMO_CORRELACAO_CRUZADA)` — nunca maior que o espaço disponível de
 sobreposição da própria janela."""
+
+SIGMA_REF_BOA = 0.035
+SIGMA_REF_RUIM = 0.07
+"""Desvio-padrão da referência simulada num candidato com popularidade
+`P_REF` (docs/desenho_v5.md, §1 e ajuste 4): pesquisa publicada (≈ 3,5 pp) e
+o dobro disso."""
+
+P_REF = 0.2
+"""Popularidade em que σ é definido. Para outro p, o desvio da referência é
+`sqrt(p * (1 - p) / (kappa + 1))`."""
+
+ROTULO_REFERENCIA = 0x52454631
+"""Último elemento do `spawn_key` da semente da referência. Os filhos criados
+por `.spawn()` na geração são numerados 0, 1, 2…, então um rótulo grande não
+colide com nenhum deles. Mudar este valor muda todas as referências."""
+
+PREFIXO_FONTE_C_ANTIGA = "fonte_c_antiga_"
+SUFIXOS_REFERENCIA = {"boa": "_ref_boa", "ruim": "_ref_ruim"}
+
+_PADRAO_REPR_SEMENTE = re.compile(r"SeedSequence\(\s*entropy=(\[[\d,\s]*\]|\d+),\s*spawn_key=(\([\d,\s]*\)),")
 
 _COLUNAS_CHAVE_JANELA = ["classe", "window_id"]
 
@@ -413,7 +442,99 @@ def extrair_features_bloco_c(fonte_c: pd.DataFrame) -> pd.DataFrame:
     return agregado.reset_index()
 
 
-def montar_vetor_features_agregadas(caminho_arquivo: Path) -> dict[str, pd.DataFrame]:
+def kappa_de_sigma(sigma: float, p_ref: float = P_REF) -> float:
+    """κ da Dirichlet(κ·p) em que o desvio de um candidato com popularidade
+    `p_ref` é `sigma`: `p_ref * (1 - p_ref) / sigma**2 - 1`."""
+    if not 0 < sigma < math.sqrt(p_ref * (1 - p_ref)):
+        raise ValueError(f"sigma deve estar em (0, {math.sqrt(p_ref * (1 - p_ref)):g}), recebido {sigma!r}.")
+    return p_ref * (1 - p_ref) / sigma**2 - 1
+
+
+def seed_sequence_de_repr(texto: str) -> np.random.SeedSequence:
+    """Reconstrói a `SeedSequence` gravada como texto em
+    `metadados_janela.seed_modelo`. Formato inesperado levanta `ValueError`."""
+    m = _PADRAO_REPR_SEMENTE.match(texto)
+    if m is None:
+        raise ValueError(f"seed_modelo em formato inesperado: {texto!r}")
+    return np.random.SeedSequence(entropy=ast.literal_eval(m.group(1)), spawn_key=ast.literal_eval(m.group(2)))
+
+
+def semente_da_referencia(seed_modelo: np.random.SeedSequence) -> np.random.SeedSequence:
+    """Semente da referência da janela, derivada de `seed_modelo` sem chamar
+    `.spawn()` (que mudaria as demais sementes)."""
+    return np.random.SeedSequence(entropy=seed_modelo.entropy, spawn_key=(*seed_modelo.spawn_key, ROTULO_REFERENCIA))
+
+
+def sortear_referencia(seed_modelo: np.random.SeedSequence, p: np.ndarray, sigma: float) -> np.ndarray:
+    """Referência `r ~ Dirichlet(κ·p)` da janela. A semente não depende de
+    `sigma`: referências de qualidades diferentes são pareadas, mas não de
+    forma perfeita (correlação dos erros ≈ 0,92 entre σ = 0,035 e 0,07)."""
+    rng = np.random.default_rng(semente_da_referencia(seed_modelo))
+    return rng.dirichlet(kappa_de_sigma(sigma) * np.asarray(p, dtype=float))
+
+
+def atributos_fonte_c(v: np.ndarray, r: np.ndarray) -> tuple[float, float]:
+    """`(max_i (v_i - r_i), 0.5 * sum_i |v_i - r_i|)`. Simétrica nos
+    candidatos: não sabe, nem recebe, qual deles é o alvo."""
+    desvio = np.asarray(v, dtype=float) - np.asarray(r, dtype=float)
+    return float(desvio.max()), float(0.5 * np.abs(desvio).sum())
+
+
+def extrair_features_fonte_c_nova(
+    votos: pd.DataFrame,
+    metadados_janela: pd.DataFrame,
+    sigma_boa: float = SIGMA_REF_BOA,
+    sigma_ruim: float = SIGMA_REF_RUIM,
+) -> pd.DataFrame:
+    r"""Fonte C nova (v5), uma linha por `(classe, window_id)`.
+
+    Parameters
+    ----------
+    votos : pd.DataFrame
+        Tabela `votos_candidato`. É somada sobre as unidades: o resultado
+        comparado é o do pool inteiro, ponderado por agente, o mesmo que
+        decide a ativação.
+    metadados_janela : pd.DataFrame
+        Precisa ter `seed_modelo` e as colunas de p. `candidato_alvo` não é
+        lido.
+    sigma_boa, sigma_ruim : float
+        Qualidade de cada referência (ver `kappa_de_sigma`).
+
+    Returns
+    -------
+    pd.DataFrame
+        `fonte_c_max_desvio` e `fonte_c_variacao_total`, cada uma com os
+        sufixos `_ref_boa` e `_ref_ruim`.
+    """
+    colunas_p = sorted(
+        (c for c in metadados_janela.columns if c.startswith(PREFIXO_POPULARIDADE_CANDIDATO)),
+        key=lambda c: int(c.removeprefix(PREFIXO_POPULARIDADE_CANDIDATO)),
+    )
+    sigmas = {"boa": sigma_boa, "ruim": sigma_ruim}
+    colunas = [
+        f"fonte_c_{atributo}{SUFIXOS_REFERENCIA[q]}" for q in sigmas for atributo in ("max_desvio", "variacao_total")
+    ]
+    totais = votos.pivot_table(
+        index=_COLUNAS_CHAVE_JANELA, columns="candidato", values="votos", aggfunc="sum"
+    ).reindex(columns=range(len(colunas_p)))
+
+    linhas = []
+    for janela in metadados_janela[[*_COLUNAS_CHAVE_JANELA, "seed_modelo", *colunas_p]].itertuples(index=False, name=None):
+        classe, window_id, texto_semente, *p = janela
+        contagem = totais.loc[(classe, window_id)].to_numpy(dtype=float)
+        v = contagem / contagem.sum()
+        seed_modelo = seed_sequence_de_repr(texto_semente)
+        valores = [x for q in sigmas for x in atributos_fonte_c(v, sortear_referencia(seed_modelo, np.array(p), sigmas[q]))]
+        linhas.append((classe, window_id, *valores))
+    return pd.DataFrame(linhas, columns=[*_COLUNAS_CHAVE_JANELA, *colunas])
+
+
+def montar_vetor_features_agregadas(
+    caminho_arquivo: Path,
+    *,
+    sigma_boa: float = SIGMA_REF_BOA,
+    sigma_ruim: float = SIGMA_REF_RUIM,
+) -> dict[str, pd.DataFrame]:
     r"""Função de topo: monta o vetor de features agregadas de UM arquivo
     `.h5` de produção — carrega, bina e junta os quatro blocos.
 
@@ -426,6 +547,11 @@ def montar_vetor_features_agregadas(caminho_arquivo: Path) -> dict[str, pd.DataF
     ----------
     caminho_arquivo : Path
         Caminho de um arquivo `.h5` gerado por `gerar_par_de_classes_real`.
+    sigma_boa, sigma_ruim : float
+        Qualidade das referências da Fonte C nova. Só têm efeito em arquivos
+        da v5 (com `votos_candidato`), cujas features trazem a Fonte C nova e
+        a antiga com o prefixo `fonte_c_antiga_`. Nos demais, a saída é a
+        mesma de antes da v5.
 
     Returns
     -------
@@ -466,8 +592,17 @@ def montar_vetor_features_agregadas(caminho_arquivo: Path) -> dict[str, pd.DataF
     bloco_coordenacao = extrair_features_coordenacao(binado)
     bloco_c = extrair_features_bloco_c(fonte_c_secao)
 
+    colunas_identificacao = list(_COLUNAS_METADADO_JANELA_AGREGADA)
+    if TABELA_VOTOS in carregado:
+        bloco_c = bloco_c.rename(columns=lambda c: c.replace("fonte_c_", PREFIXO_FONTE_C_ANTIGA, 1))
+        nova = extrair_features_fonte_c_nova(carregado[TABELA_VOTOS], metadados_janela, sigma_boa, sigma_ruim)
+        bloco_c = nova.merge(bloco_c, on=_COLUNAS_CHAVE_JANELA, how="left")
+        # só em "metadados", nunca em "features": revelam o alvo ou a verdade do gerador
+        colunas_identificacao += ["candidato_alvo"]
+        colunas_identificacao += [c for c in metadados_janela.columns if c.startswith(PREFIXO_POPULARIDADE_CANDIDATO)]
+
     vetor = (
-        metadados_janela[list(_COLUNAS_METADADO_JANELA_AGREGADA)]
+        metadados_janela[colunas_identificacao]
         .merge(bloco_a, on=_COLUNAS_CHAVE_JANELA, how="left")
         .merge(bloco_b, on=_COLUNAS_CHAVE_JANELA, how="left")
         .merge(bloco_coordenacao, on=_COLUNAS_CHAVE_JANELA, how="left")
@@ -479,9 +614,9 @@ def montar_vetor_features_agregadas(caminho_arquivo: Path) -> dict[str, pd.DataF
     colunas_features = [
         c
         for c in vetor.columns
-        if c not in set(_COLUNAS_METADADO_JANELA_AGREGADA) | {"ambas_vazias"}
+        if c not in set(colunas_identificacao) | {"ambas_vazias"}
     ]
-    colunas_metadados = list(_COLUNAS_METADADO_JANELA_AGREGADA) + ["ambas_vazias"]
+    colunas_metadados = colunas_identificacao + ["ambas_vazias"]
 
     return {
         "features": vetor[_COLUNAS_CHAVE_JANELA + colunas_features].reset_index(drop=True),

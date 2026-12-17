@@ -17,6 +17,11 @@ reportados ao lado, fora do critério.
 Limiar de decisão: o do M2 atual -- `XGBClassifier.predict`, corte
 implícito de 0,5 sobre a probabilidade; nunca ajustado no teste.
 
+Features da v5 (docs/desenho_v5.md, §1): C3/C5/C6/C7 usam a Fonte C nova com
+uma única referência (`--referencia-fonte-c`, padrão `boa`). `C3_antiga` (os 5
+atributos da fração do alvo) é só descritiva, como `C4_legado`. O critério
+impresso continua sendo o do v4, não o critério novo do desenho da v5.
+
 Uso (raiz do projeto):
     python -u -m scripts.ablacao_c1_c7_m2 --diretorio-entrada output/features_agregadas_v4
 """
@@ -33,6 +38,7 @@ import pandas as pd
 from scipy.stats import binomtest
 from sklearn.metrics import roc_auc_score
 
+from src.pipeline.features_agregadas import PREFIXO_FONTE_C_ANTIGA, SUFIXOS_REFERENCIA
 from src.pipeline.m2_xgboost import (
     _COLUNAS_EXCLUIDAS_FEATURES,
     calcular_metricas_m2,
@@ -46,8 +52,9 @@ PI_REFERENCIA = 0.0
 ALFA = 0.05
 MINIMO_PI_ATENDIDOS = 3
 ISOLADAS = ("C1", "C2", "C3")
-CONFIGURACOES = ("C1", "C2", "C3", "C4", "C5", "C6", "C7", "C4_legado")
-NOME_DESCRITIVAS = ("C4_legado",)
+NOME_C3_ANTIGA = "C3_antiga"
+NOME_DESCRITIVAS = ("C4_legado", NOME_C3_ANTIGA)
+REFERENCIAS = tuple(SUFIXOS_REFERENCIA)
 _COLUNAS_CRUZADAS = ("tau_kendall_ab", "lag_correlacao_cruzada_otimo", "correlacao_cruzada_maxima")
 _CHAVE_JANELA = ("g", "pi", "delta_t", "recompensa", "rho", "seed", "classe", "window_id")
 _PADRAO_SUFIXO = re.compile(r"features_agregadas_(.+)$")
@@ -61,7 +68,8 @@ CAMINHO_LOG_C4 = Path("output/logs/ablacao_c4_v4.txt")
 
 
 def classificar_colunas(colunas: list[str]) -> dict[str, str]:
-    """Mapeia cada coluna de `features` para A/B/C/cruzada.
+    """Mapeia cada coluna de `features` para A/B/C/cruzada. Na v5, a Fonte C
+    se divide em C_boa, C_ruim (nova, por referência) e C_antiga.
 
     `classe`/`window_id` (rótulo e identificador) são excluídas
     explicitamente e não aparecem no mapa. Coluna sem grupo -> SystemExit.
@@ -75,30 +83,45 @@ def classificar_colunas(colunas: list[str]) -> dict[str, str]:
             mapa[col] = "A"
         elif col.startswith("fonte_b_"):
             mapa[col] = "B"
+        elif col.startswith(PREFIXO_FONTE_C_ANTIGA):
+            mapa[col] = "C_antiga"
         elif col.startswith("fonte_c_"):
-            mapa[col] = "C"
+            referencia = next((q for q, sufixo in SUFIXOS_REFERENCIA.items() if col.endswith(sufixo)), None)
+            mapa[col] = f"C_{referencia}" if referencia else "C"
         elif col in _COLUNAS_CRUZADAS:
             mapa[col] = "cruzada"
         else:
             sem_grupo.append(col)
     if sem_grupo:
         raise SystemExit(f"Colunas sem grupo A/B/C/cruzada (atualize a classificação): {sem_grupo}")
+    if "C" in mapa.values() and any(g.startswith("C_") for g in mapa.values()):
+        raise SystemExit("Features misturam a Fonte C do v4 com a da v5.")
     return mapa
 
 
-def montar_configuracoes(mapa: dict[str, str]) -> dict[str, list[str]]:
+def features_sao_v5(mapa: dict[str, str]) -> bool:
+    return "C_antiga" in mapa.values()
+
+
+def montar_configuracoes(mapa: dict[str, str], referencia: str = "boa") -> dict[str, list[str]]:
+    """Colunas por configuração. `referencia` escolhe a Fonte C nova nas
+    features da v5; nas do v4 não tem efeito."""
+    v5 = features_sao_v5(mapa)
+    c = f"C_{referencia}" if v5 else "C"
+
     def cols(*grupos: str) -> list[str]:
         return [c for c, g in mapa.items() if g in grupos]
 
     return {
         "C1": cols("A"),
         "C2": cols("B"),
-        "C3": cols("C"),
+        "C3": cols(c),
         "C4": cols("A", "B"),
-        "C5": cols("A", "C"),
-        "C6": cols("B", "C"),
-        "C7": cols("A", "B", "C", "cruzada"),
+        "C5": cols("A", c),
+        "C6": cols("B", c),
+        "C7": cols("A", "B", c, "cruzada"),
         "C4_legado": cols("A", "B", "cruzada"),
+        **({NOME_C3_ANTIGA: cols("C_antiga")} if v5 else {}),
     }
 
 
@@ -276,8 +299,12 @@ def _tabela_criterio(y_true, pred, proba, md_test, pis: list[tuple[str, float]],
     return linhas
 
 
-def main(diretorio_entrada: Path, sobrescrever: bool = False) -> None:
+def main(diretorio_entrada: Path, sobrescrever: bool = False, referencia: str | None = None) -> None:
+    """`referencia=None` usa a boa nas features da v5; um valor explícito é
+    recusado nas do v4, que não têm referência."""
     diretorio_saida = _diretorio_saida_para(diretorio_entrada)
+    if referencia == "ruim":  # a execução com a boa não é sobrescrita
+        diretorio_saida = diretorio_saida.with_name(diretorio_saida.name + SUFIXOS_REFERENCIA["ruim"])
     caminho_metricas = diretorio_saida / "metricas_c1_c7.csv"
     if not sobrescrever and caminho_metricas.exists():
         raise SystemExit(f"{caminho_metricas} já existe -- recusando sobrescrever sem --sobrescrever.")
@@ -292,7 +319,11 @@ def main(diretorio_entrada: Path, sobrescrever: bool = False) -> None:
     if metadados.duplicated(list(_CHAVE_JANELA)).any():
         raise SystemExit(f"Chave de janela {list(_CHAVE_JANELA)} não é única nos metadados.")
     mapa = classificar_colunas(list(features.columns))
-    configs = montar_configuracoes(mapa)
+    v5 = features_sao_v5(mapa)
+    if referencia is not None and not v5:
+        raise SystemExit("--referencia-fonte-c só vale para features da v5.")
+    configs = montar_configuracoes(mapa, referencia or "boa")
+    configuracoes = tuple(configs)
     x_total, y_total = preparar_matriz_treino(features, metadados)
     proibidas = set(metadados.columns) | set(_COLUNAS_EXCLUIDAS_FEATURES)
     if proibidas & set(x_total.columns):
@@ -303,9 +334,11 @@ def main(diretorio_entrada: Path, sobrescrever: bool = False) -> None:
     diretorio_saida.mkdir(parents=True, exist_ok=True)
     pd.DataFrame({"coluna": list(mapa), "grupo": list(mapa.values())}).to_csv(diretorio_saida / "mapeamento_colunas.csv", index=False)
     print("1. MAPEAMENTO DE COLUNAS")
-    for g in ("A", "B", "C", "cruzada"):
+    for g in ("A", "B", *(("C_boa", "C_ruim", "C_antiga") if v5 else ("C",)), "cruzada"):
         print(f"  {g}: {[c for c, v in mapa.items() if v == g]}")
-    for n in CONFIGURACOES:
+    if v5:
+        print(f"  Fonte C em C3/C5/C6/C7: nova, referência {referencia or 'boa'}")
+    for n in configuracoes:
         print(f"  {n}: {len(configs[n])} colunas")
     print(f"  C4 (A+B) tem {len(configs['C4'])} colunas; C4_legado (A+B+cruzadas, = ablacao_c4_sem_fonte_c) tem "
           f"{len(configs['C4_legado'])}: DIFERENTES -- o C4 antigo mantém as 3 cruzadas.")
@@ -327,7 +360,7 @@ def main(diretorio_entrada: Path, sobrescrever: bool = False) -> None:
 
     pred: dict[str, np.ndarray] = {}
     proba: dict[str, np.ndarray] = {}
-    for nome in CONFIGURACOES:
+    for nome in configuracoes:
         cols = configs[nome]
         t0 = time.perf_counter()
         modelo = treinar_xgboost(x_total.loc[m_train, cols], y_total[m_train], x_total.loc[m_val, cols], y_total[m_val], early_stopping_rounds=20)
@@ -355,7 +388,7 @@ def main(diretorio_entrada: Path, sobrescrever: bool = False) -> None:
     linhas = []
     for rotulo, pi in pis:
         m = np.isclose(md_test["pi"].to_numpy(), pi)
-        for nome in CONFIGURACOES:
+        for nome in configuracoes:
             linhas.append({"config": nome, "pi": pi, "tipo_pi": rotulo,
                            "descritivo": nome in NOME_DESCRITIVAS,
                            **metricas_binarias(y_test[m], pred[nome][m], proba[nome][m])})
@@ -377,11 +410,14 @@ def main(diretorio_entrada: Path, sobrescrever: bool = False) -> None:
     print()
     print(f"5. CRITÉRIO §5.4.5: {avaliar_criterio(mc.to_dict('records'))} "
           f"({len(mc)} de {len(PI_CRITERIO)} níveis de π disponíveis)")
+    if v5:
+        print("  AVISO: este é o critério registrado para o v4, não o critério da v5 (docs/desenho_v5.md, §5).")
     print()
 
     # Duplicatas, vazamento, deduplicação
-    hashes_teste = hash_linhas(x_total.loc[m_test].reset_index(drop=True))
-    hashes_treino = hash_linhas(x_total.loc[m_train])
+    # Só as colunas de C7: na v5, X tem atributos que nenhuma configuração junta.
+    hashes_teste = hash_linhas(x_total.loc[m_test, configs["C7"]].reset_index(drop=True))
+    hashes_treino = hash_linhas(x_total.loc[m_train, configs["C7"]])
     dup = relatorio_duplicatas(hashes_teste, md_test)
     dup.to_csv(diretorio_saida / "duplicatas_teste.csv", index=False)
     vaz = relatorio_vazamento(hashes_teste, hashes_treino, md_test)
@@ -391,7 +427,7 @@ def main(diretorio_entrada: Path, sobrescrever: bool = False) -> None:
     print(f"  Total: {int(dup['n_duplicadas'].sum())} de {int(dup['n_linhas'].sum())} linhas "
           "-- o pooling do critério conta a mesma janela mais de uma vez (p-valores inflados).")
     print()
-    print("7. VAZAMENTO TREINO->TESTE (vetor de 26 features do teste também presente no treino) -- só relatório")
+    print(f"7. VAZAMENTO TREINO->TESTE (vetor de {len(configs['C7'])} features do teste também presente no treino) -- só relatório")
     print(vaz.to_string(index=False))
     print()
 
@@ -417,7 +453,7 @@ def main(diretorio_entrada: Path, sobrescrever: bool = False) -> None:
     for nome_e, me in estratos.items():
         for rotulo, pi in pis:
             m = np.isclose(md_test["pi"].to_numpy(), pi) & me
-            f1s = {n: metricas_binarias(y_test[m], pred[n][m], proba[n][m])["f1"] for n in CONFIGURACOES}
+            f1s = {n: metricas_binarias(y_test[m], pred[n][m], proba[n][m])["f1"] for n in configuracoes}
             iso, f_iso = melhor_isolada(f1s)
             desc.append({"estrato_recompensa": nome_e, "pi": pi, "tipo_pi": rotulo, "n_linhas": int(m.sum()),
                          **{f"f1_{n}": f for n, f in f1s.items()}, "melhor_isolada": iso,
@@ -433,7 +469,7 @@ def main(diretorio_entrada: Path, sobrescrever: bool = False) -> None:
     for sg in ("positiva_ativa", "positiva_inativa"):
         for rotulo, pi in pis:
             m = np.isclose(md_test["pi"].to_numpy(), pi) & np.isin(grupos, ["negativa", sg])
-            f1s = {n: metricas_binarias(y_test[m], pred[n][m], proba[n][m])["f1"] for n in CONFIGURACOES}
+            f1s = {n: metricas_binarias(y_test[m], pred[n][m], proba[n][m])["f1"] for n in configuracoes}
             iso, f_iso = melhor_isolada(f1s)
             sub.append({"subgrupo_positivo": sg, "pi": pi, "tipo_pi": rotulo, "n_linhas": int(m.sum()),
                         **{f"f1_{n}": f for n, f in f1s.items()}, "melhor_isolada": iso,
@@ -464,9 +500,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Diretório de FEATURES já extraído (ex. output/features_agregadas_v4); sem default.")
     parser.add_argument("--sobrescrever", action="store_true",
                         help="Permite sobrescrever uma saída existente em output/ablacao_<versão>/.")
+    parser.add_argument("--referencia-fonte-c", choices=REFERENCIAS, default=None,
+                        help="Referência da Fonte C nova (só features da v5; padrão: boa). A saída da ruim vai para "
+                        "uma pasta com sufixo _ref_ruim.")
     return parser.parse_args(argv)
 
 
 if __name__ == "__main__":
     args = _parse_args()
-    main(Path(args.diretorio_entrada), sobrescrever=args.sobrescrever)
+    main(Path(args.diretorio_entrada), sobrescrever=args.sobrescrever, referencia=args.referencia_fonte_c)

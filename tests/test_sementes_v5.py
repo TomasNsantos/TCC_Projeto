@@ -33,6 +33,7 @@ _COLUNAS_VETOR = {
     "fonte_c_secao": ["unidade", "fracao_candidato_alvo"],
 }
 _TABELAS_C = ("fonte_c_secao", "fonte_c_municipio", "fonte_c_estado")
+_COLUNAS_VOTO_BASE = ["candidato_alvo", *(f"popularidade_candidato_{i}" for i in range(5))]
 _DIRETORIO_V4 = Path("output/dataset_producao_v4")
 
 
@@ -112,9 +113,9 @@ def test_v5_preserva_o_pareamento_de_pi(grade_v5: dict) -> None:
     chave = ["classe", "window_id", "timestep"]
     for seed, r, rho in itertools.product((1, 2), RECOMPENSAS_V5, RHOS_V5):
         sem, com = grade_v5[(seed, r, rho, 0.0)], grade_v5[(seed, r, rho, 0.5)]
-        for tabela in ("fonte_b", *_TABELAS_C):
+        for tabela in ("fonte_b", *_TABELAS_C, "votos_candidato"):
             pd.testing.assert_frame_equal(pd.read_hdf(sem, tabela), pd.read_hdf(com, tabela), check_exact=True)
-        colunas = ["classe", "window_id", "contrato_ativado", "popularidade_alvo"]
+        colunas = ["classe", "window_id", "contrato_ativado", "popularidade_alvo", *_COLUNAS_VOTO_BASE]
         pd.testing.assert_frame_equal(
             pd.read_hdf(sem, "metadados_janela")[colunas], pd.read_hdf(com, "metadados_janela")[colunas], check_exact=True
         )
@@ -131,6 +132,12 @@ def test_v5_fonte_c_e_ativacao_iguais_entre_escalas(grade_v5: dict, tmp_path: Pa
     x1 = grade_v5[(1, recompensa, rho, 0.0)]
     x10 = _gerar(tmp_path, "v5", _params(recompensa, rho), seed=1, escala=10)
     assert checar_invariancia(x10, x1) == (2 * _N_JANELAS, 0)
+    pd.testing.assert_frame_equal(pd.read_hdf(x10, "votos_candidato"), pd.read_hdf(x1, "votos_candidato"), check_exact=True)
+    pd.testing.assert_frame_equal(
+        pd.read_hdf(x10, "metadados_janela")[_COLUNAS_VOTO_BASE],
+        pd.read_hdf(x1, "metadados_janela")[_COLUNAS_VOTO_BASE],
+        check_exact=True,
+    )
     # a escala precisa ter tido efeito, senão a igualdade acima não prova nada
     assert len(pd.read_hdf(x10, "fonte_b")) > len(pd.read_hdf(x1, "fonte_b"))
     assert pd.read_hdf(x10, "fonte_a")["n_eventos"].sum() > pd.read_hdf(x1, "fonte_a")["n_eventos"].sum()

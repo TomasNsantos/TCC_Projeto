@@ -563,6 +563,17 @@ class ElectionModel(mesa.Model):
         fracoes = np.where(denominador == 0, 0.0, numerador / np.where(denominador == 0, 1, denominador))
         return pd.Series(fracoes, index=pd.RangeIndex(n_grupos))
 
+    def _votos_finais(self) -> np.ndarray:
+        """Candidato votado por agente: ``candidato_alvo`` se ``aderiu and
+        votou_conforme``, senão ``candidato_preferido``. Só tem sentido com
+        ``n_candidatos > 1`` (ver ``_voto_e_candidato_alvo``)."""
+        return np.array(
+            [
+                self.candidato_alvo if (agent.aderiu and agent.votou_conforme) else agent.candidato_preferido
+                for agent in self.agents
+            ]
+        )
+
     def _voto_e_candidato_alvo(self) -> np.ndarray:
         """Máscara booleana por agente: ``True`` se o voto final é o candidato-alvo.
 
@@ -583,13 +594,32 @@ class ElectionModel(mesa.Model):
         if self.n_candidatos == 1:
             return np.array([agent.aderiu and agent.votou_conforme for agent in self.agents])
 
-        votos = np.array(
-            [
-                self.candidato_alvo if (agent.aderiu and agent.votou_conforme) else agent.candidato_preferido
-                for agent in self.agents
-            ]
-        )
-        return votos == self.candidato_alvo
+        return self._votos_finais() == self.candidato_alvo
+
+    def votos_por_secao_e_candidato(self) -> np.ndarray:
+        """Votos por seção e candidato, a partir do estado final do modelo.
+
+        Não consome números aleatórios. A soma sobre as seções dividida por
+        ``n_agentes`` dá o resultado agregado do pool, o mesmo que decide a
+        ativação (``fonte_c_resultado_agregado``).
+
+        Returns
+        -------
+        np.ndarray
+            Inteiros, shape ``(n_secoes, n_candidatos)``; seção sem agentes
+            tem a linha toda zero.
+
+        Raises
+        ------
+        ValueError
+            Se ``n_candidatos == 1``: quem não adere não vota em ninguém.
+        """
+        if self.n_candidatos == 1:
+            raise ValueError("votos_por_secao_e_candidato exige n_candidatos > 1.")
+        secoes = np.array([agent.secao for agent in self.agents])
+        celulas = secoes * self.n_candidatos + self._votos_finais()
+        contagem = np.bincount(celulas, minlength=self.n_secoes * self.n_candidatos)
+        return contagem.reshape(self.n_secoes, self.n_candidatos)
 
     def resultado_eleitoral_por_secao(self) -> pd.Series:
         """Observável da Fonte C: fração de votos do candidato-alvo por seção (g=seção).

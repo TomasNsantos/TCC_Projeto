@@ -55,6 +55,7 @@ Uso (a partir da raiz do projeto, para `import src....` resolver):
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import time
 from pathlib import Path
@@ -62,7 +63,14 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.pipeline.features_agregadas import montar_vetor_features_agregadas
+from src.pipeline.features_agregadas import (
+    P_REF,
+    PREFIXO_FONTE_C_ANTIGA,
+    SIGMA_REF_BOA,
+    SIGMA_REF_RUIM,
+    kappa_de_sigma,
+    montar_vetor_features_agregadas,
+)
 
 _PADRAO_SUFIXO_VERSAO = re.compile(r"dataset_producao_(.+)$")
 
@@ -168,7 +176,16 @@ def _checar_iet_consistente(features: pd.DataFrame, prefixo: str, colunas_iet: t
             )
 
 
-def main(diretorio_entrada: Path, sobrescrever: bool = False) -> None:
+def main(
+    diretorio_entrada: Path,
+    sobrescrever: bool = False,
+    sigma_boa: float = SIGMA_REF_BOA,
+    sigma_ruim: float = SIGMA_REF_RUIM,
+) -> None:
+    try:
+        kappas = {"boa": kappa_de_sigma(sigma_boa), "ruim": kappa_de_sigma(sigma_ruim)}
+    except ValueError as erro:
+        raise SystemExit(str(erro)) from erro
     t_inicio = time.perf_counter()
     diretorio_saida = _diretorio_saida_para(diretorio_entrada)
 
@@ -198,7 +215,9 @@ def main(diretorio_entrada: Path, sobrescrever: bool = False) -> None:
     blocos_features = []
     blocos_metadados = []
     for i, caminho in enumerate(caminhos):
-        resultado = montar_vetor_features_agregadas(caminho)
+        resultado = montar_vetor_features_agregadas(caminho, sigma_boa=sigma_boa, sigma_ruim=sigma_ruim)
+        if blocos_features and list(resultado["features"].columns) != list(blocos_features[0].columns):
+            raise SystemExit(f"{caminho.name}: colunas diferentes do primeiro arquivo -- a pasta mistura arquivos v4 e v5?")
         blocos_features.append(resultado["features"])
         blocos_metadados.append(resultado["metadados"])
         if (i + 1) % 30 == 0:
@@ -241,6 +260,9 @@ def main(diretorio_entrada: Path, sobrescrever: bool = False) -> None:
     t0 = time.perf_counter()
     features.to_parquet(caminho_features, index=False)
     metadados.to_parquet(caminho_metadados, index=False)
+    if any(c.startswith(PREFIXO_FONTE_C_ANTIGA) for c in features.columns):
+        referencia = {"p_ref": P_REF, "sigma": {"boa": sigma_boa, "ruim": sigma_ruim}, "kappa": kappas}
+        (diretorio_saida / "parametros_referencia.json").write_text(json.dumps(referencia, indent=2), encoding="utf-8")
     print(f"  salvo em {time.perf_counter() - t0:.1f}s -- {caminho_features.name} ({caminho_features.stat().st_size / 1e6:.1f}MB), {caminho_metadados.name} ({caminho_metadados.stat().st_size / 1e6:.1f}MB)")
     print()
 
@@ -281,9 +303,14 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Permite sobrescrever features.parquet/metadados.parquet já existentes no diretório "
         "de saída derivado. Sem esta flag, o script recusa (antes de processar qualquer .h5).",
     )
+    parser.add_argument("--sigma-ref-boa", type=float, default=SIGMA_REF_BOA,
+                        help="Desvio da referência boa da Fonte C nova em p = 0,2 (só arquivos v5).")
+    parser.add_argument("--sigma-ref-ruim", type=float, default=SIGMA_REF_RUIM,
+                        help="Idem, referência ruim.")
     return parser.parse_args(argv)
 
 
 if __name__ == "__main__":
     args = _parse_args()
-    main(Path(args.diretorio_entrada), sobrescrever=args.sobrescrever)
+    main(Path(args.diretorio_entrada), sobrescrever=args.sobrescrever,
+         sigma_boa=args.sigma_ref_boa, sigma_ruim=args.sigma_ref_ruim)

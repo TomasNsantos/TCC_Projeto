@@ -2714,3 +2714,13 @@ Desenho: `docs/desenho_v5.md` (§3). No v4, a semente da janela é `SeedSequence
 - **Fora da semente, de propósito:** π e a escala do fundo (comparações pareadas). Δt também fica fora, por isso a v5 recusa Δt ≠ 24. Incluí-lo exige mudança explícita em `derivar_seeds`.
 - **`run_id` não inclui a versão de sementes:** nunca usar a pasta nem o manifesto de um dataset v4 para a v5.
 - `scripts/gerar_dataset_v5.py` exige `--versao-sementes` e o grava no METADATA.json. Só tem `--dry-run` e `--piloto`: a geração completa depende da Fonte C nova, da leitura única e do registro.
+
+## Fonte C sem o candidato-alvo — v5, Tarefa 2 (17/12/2026)
+Desenho: `docs/desenho_v5.md` (§1 e ajustes 4, 6, 7, 8). A Fonte C do v4 é a fração de votos do alvo, o que supõe saber quem ele é.
+- **Dados (só com sementes v5):** tabela `votos_candidato` (votos por seção e candidato) e, em `metadados_janela`, `candidato_alvo` e o vetor p (`popularidade_candidato_0..n-1`). No modo v4, tabelas e colunas não mudam.
+- **Atributos novos:** com v = resultado agregado do pool (o que decide a ativação) e r = referência simulada, `fonte_c_max_desvio` = max(vᵢ − rᵢ) e `fonte_c_variacao_total` = 0,5·Σ|vᵢ − rᵢ|, com sufixo `_ref_boa` ou `_ref_ruim`. Os 5 atributos antigos saem como `fonte_c_antiga_*`, só para comparação descritiva.
+- **Referência:** r ~ Dirichlet(κ·p), sorteada na extração de features (não na geração). A semente vem de `seed_modelo` com `ROTULO_REFERENCIA` no `spawn_key`, sem `.spawn()`. r é idêntica entre π e entre escalas.
+- **σ vale em p = 0,2** (para o texto do registro): κ = 0,2·0,8/σ² − 1, com σ = 0,035 (κ ≈ 129,6) e σ = 0,07 (κ ≈ 31,7). Para outra popularidade, o desvio é √(p(1 − p)/(κ + 1)), menor nos extremos.
+- **Pareamento das referências** (para o texto do registro): a boa e a ruim usam a mesma semente, mas os erros r − p têm correlação ≈ 0,92, não 1 (medida em 6.000 janelas com p ~ Dirichlet(1,…,1), n = 5). Quando κ·pᵢ < 1, o amostrador do NumPy consome outra quantidade de números aleatórios.
+- **`candidato_alvo`, `popularidade_alvo` e p são só metadados:** nunca entram em `"features"`.
+- **Ablação:** C3/C5/C6/C7 usam uma única referência (`--referencia-fonte-c`, padrão boa); `C3_antiga` é descritiva. O critério impresso ainda é o do v4. `rodar_m2_grid_completo.py` recusa features v5, porque juntaria as três Fontes C. `comparar_escalas.py` espera `fonte_c_media` e precisa ser adaptado na tarefa de avaliação.
