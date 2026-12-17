@@ -23,6 +23,7 @@ from src.pipeline.config import (
     ParametrosPopulacionaisStub,
     ParametrosStubGeracao,
     derivar_seeds,
+    indices_celula_v5,
     run_id,
 )
 from src.pipeline.runner import GerarParDeClasses
@@ -343,8 +344,12 @@ def gerar_par_de_classes_real(
     unidade_alvo = 0 if granularidade != "pool" else None
     resultado_alvo = K_RESULTADO_ALVO / populacionais.n_candidatos
 
-    seeds_positivas = derivar_seeds(seed, n_janelas, "positiva")
-    seeds_negativas = derivar_seeds(seed, n_janelas, "negativa")
+    argumentos_semente: dict = {"versao_sementes": populacionais.versao_sementes}
+    if populacionais.versao_sementes == "v5":
+        idx_recompensa, idx_rho = indices_celula_v5(params["recompensa"], params["rho"])
+        argumentos_semente |= {"idx_recompensa": idx_recompensa, "idx_rho": idx_rho, "delta_t": params["delta_t"]}
+    seeds_positivas = derivar_seeds(seed, n_janelas, "positiva", **argumentos_semente)
+    seeds_negativas = derivar_seeds(seed, n_janelas, "negativa", **argumentos_semente)
 
     janelas_positivas: list[JanelaPositiva] = []
     popularidade_alvo_positivas: dict[int, float] = {}

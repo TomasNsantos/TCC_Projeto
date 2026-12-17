@@ -2705,3 +2705,12 @@ Descritivo (fora do critério, sem p-valores)
 
 ## ERRATA (19/10/2026) — RESULTADO §5.4.5 v4
 Nos blocos RESULTADO e em docs/comparacao_v3_v4.md (§4), a frase "C2 e C7 coincidem em π=0,50, 0,75 e 0,90" é imprecisa. Correto: o F1 de C2 é igual em todos os π (0,878274); o F1 de C7 é igual em π=0,50, 0,75 e 0,90 (0,877156) e difere em π=0,95 (0,876631). Por isso b e c coincidem (195/249) nesses três níveis; C2 e C7 não coincidem entre si. Consequência: os 4 testes do critério não são independentes. Não altera o resultado (NÃO ATENDIDO).
+
+## Sementes por célula — v5, Tarefa 1 (17/12/2026)
+Desenho: `docs/desenho_v5.md` (§3). No v4, a semente da janela é `SeedSequence([seed, flag_classe])` e ignora recompensa e ρ. Por isso as negativas e as positivas inativas se repetem nas 9 células recompensa×ρ de cada seed.
+- **Versões:** `derivar_seeds(..., versao_sementes="v4" | "v5")`, lida de `ParametrosPopulacionaisStub.versao_sementes`. O padrão é `"v4"`, que reproduz os datasets existentes; a rodada v5 passa `"v5"` explicitamente.
+- **Fórmula v5:** `SeedSequence([seed, flag, idx_recompensa + 1, idx_rho + 1])`. O `+ 1` é obrigatório: `SeedSequence` completa entropia curta com zeros, então `[seed, flag, 0, 0]` é idêntico a `[seed, flag]` e a primeira célula repetiria as janelas do v4.
+- **Índices:** vêm de `RECOMPENSAS_V5`/`RHOS_V5` (`config.py`), não da grade em uso. Reordenar essas tuplas muda os dados; níveis novos só no fim.
+- **Fora da semente, de propósito:** π e a escala do fundo (comparações pareadas). Δt também fica fora, por isso a v5 recusa Δt ≠ 24. Incluí-lo exige mudança explícita em `derivar_seeds`.
+- **`run_id` não inclui a versão de sementes:** nunca usar a pasta nem o manifesto de um dataset v4 para a v5.
+- `scripts/gerar_dataset_v5.py` exige `--versao-sementes` e o grava no METADATA.json. Só tem `--dry-run` e `--piloto`: a geração completa depende da Fonte C nova, da leitura única e do registro.

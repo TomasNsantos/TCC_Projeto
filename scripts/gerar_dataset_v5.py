@@ -1,0 +1,151 @@
+r"""Grade e piloto da rodada v5 (``docs/desenho_v5.md``): Δt = 24 h, 10 seeds e
+semente por célula (recompensa × ρ).
+
+NÃO há modo de geração completa: a Fonte C nova e a leitura única ainda não
+existem, e o desenho proíbe gerar dados de produção antes do registro.
+
+``--versao-sementes`` é obrigatório e fica gravado no ``METADATA.json``.
+
+Uso (a partir da raiz do projeto):
+    python -m scripts.gerar_dataset_v5 --versao-sementes v5 --escala 1 --dry-run
+    python -m scripts.gerar_dataset_v5 --versao-sementes v5 --escala 10 --piloto 4
+
+Saída do piloto: ``output/piloto_v5_escala{M}/`` (fora da análise).
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from scripts.gerar_dataset_escala import (
+    escalar_stub,
+    run_id_da_combinacao,
+    selecionar_celulas_piloto,
+    verificar_pasta_livre,
+)
+from scripts.gerar_dataset_producao_v4 import _git_commit_atual, _git_dirty, montar_populacionais, verificar_espaco_disco
+from src.pipeline.config import (
+    DELTA_T_V5,
+    N_JANELAS_POR_CLASSE_PADRAO,
+    RECOMPENSAS_V5,
+    RHOS_V5,
+    SEEDS_PRODUCAO_V5,
+    VERSOES_SEMENTES,
+    GradeFatorial,
+    ParametrosPopulacionaisStub,
+    expandir_grade,
+    validar_delta_t_v5,
+)
+from src.pipeline.geracao import criar_gerador_real
+
+ESCALAS_V5 = (1, 10, 100)
+PI_V5: tuple[float, ...] = (0.0, 0.5, 0.75, 0.9, 0.95)
+
+_ESPACO_LIVRE_MINIMO_PILOTO_GB = 5.0
+
+
+def montar_grade_v5() -> GradeFatorial:
+    """5(π) × 3(recompensa) × 3(ρ) × 10(seeds) = 450 combinações, Δt = 24."""
+    return GradeFatorial(
+        g=["pool"],
+        pi=list(PI_V5),
+        delta_t=[DELTA_T_V5],
+        recompensa=list(RECOMPENSAS_V5),
+        rho=list(RHOS_V5),
+        beta=[1],
+        seeds=list(SEEDS_PRODUCAO_V5),
+    )
+
+
+def montar_populacionais_v5(versao_sementes: str) -> ParametrosPopulacionaisStub:
+    """Parâmetros do v4 com a versão de sementes pedida."""
+    return dataclasses.replace(montar_populacionais(), versao_sementes=versao_sementes)
+
+
+def montar_metadata(escala: int, versao_sementes: str, celulas: list[dict], n_janelas: int) -> dict:
+    stub = escalar_stub(escala)
+    populacionais = montar_populacionais_v5(versao_sementes)
+    return {
+        "modo": "piloto",
+        "versao_sementes": populacionais.versao_sementes,
+        "escala": escala,
+        "parametros_geracao": vars(stub),
+        "alpha_popularidade": populacionais.alpha_popularidade,
+        "superpor_trafego_fundo_positiva": populacionais.superpor_trafego_fundo_positiva,
+        "n_janelas_por_classe": n_janelas,
+        "combinacoes": [run_id_da_combinacao(c) for c in celulas],
+        "git_commit": _git_commit_atual(),
+        "git_dirty": _git_dirty(),
+        "inicio": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def rodar_piloto(
+    escala: int,
+    versao_sementes: str,
+    n: int,
+    n_janelas: int = N_JANELAS_POR_CLASSE_PADRAO,
+    raiz: Path = Path("output"),
+) -> Path:
+    """Gera ``n`` arquivos em série, sem manifesto nem MLflow, e devolve a pasta."""
+    celulas = selecionar_celulas_piloto(expandir_grade(montar_grade_v5()), n)
+    diretorio = raiz / f"piloto_v5_escala{escala}"
+    caminho_metadata = diretorio / "METADATA.json"
+    verificar_pasta_livre(diretorio, caminho_metadata, retomar=False)
+    verificar_espaco_disco(raiz, _ESPACO_LIVRE_MINIMO_PILOTO_GB)
+    diretorio.mkdir(parents=True, exist_ok=True)
+    metadata = montar_metadata(escala, versao_sementes, celulas, n_janelas)
+    caminho_metadata.write_text(json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    gerador = criar_gerador_real(montar_populacionais_v5(versao_sementes), escalar_stub(escala), diretorio)
+    for c in celulas:
+        t0 = time.perf_counter()
+        resultado = gerador({k: v for k, v in c.items() if k != "seed"}, c["seed"], n_janelas)
+        tamanho_mb = Path(resultado["caminho_output"]).stat().st_size / 1e6
+        print(f"  {run_id_da_combinacao(c)}: {time.perf_counter() - t0:.1f} s, {tamanho_mb:.1f} MB, "
+              f"{resultado['n_janelas_falha']} janelas com falha")
+    return diretorio
+
+
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--versao-sementes", choices=VERSOES_SEMENTES, required=True,
+                        help="Derivação de sementes; sem padrão, para a escolha ser sempre explícita.")
+    parser.add_argument("--escala", type=int, choices=ESCALAS_V5, required=True,
+                        help="Fator M aplicado a taxa_fonte_a e taxa_fonte_b.")
+    parser.add_argument("--delta-t", type=float, default=DELTA_T_V5, help="Δt em horas; a v5 só aceita 24.")
+    modo = parser.add_mutually_exclusive_group(required=True)
+    modo.add_argument("--dry-run", action="store_true", help="Lista as células e o total; não cria nada.")
+    modo.add_argument("--piloto", type=int, metavar="N", help="Gera N arquivos em output/piloto_v5_escala{M}/.")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    for fluxo in (sys.stdout, sys.stderr):  # consoles cp1252 do Windows não codificam Δ nem ×
+        if hasattr(fluxo, "reconfigure"):
+            fluxo.reconfigure(encoding="utf-8", errors="replace")
+    args = _parse_args(argv)
+    try:
+        validar_delta_t_v5(args.delta_t)
+    except ValueError as erro:
+        raise SystemExit(str(erro)) from erro
+
+    if args.dry_run:
+        combinacoes = expandir_grade(montar_grade_v5())
+        print(f"=== DRY-RUN v5 ×{args.escala}: Δt={DELTA_T_V5:g}, sementes={args.versao_sementes}, seeds={SEEDS_PRODUCAO_V5} ===")
+        for c in combinacoes:
+            print(run_id_da_combinacao(c))
+        print(f"Total: {len(combinacoes)} células")
+        return
+    diretorio = rodar_piloto(args.escala, args.versao_sementes, args.piloto)
+    print(f"Piloto gravado em {diretorio}")
+
+
+if __name__ == "__main__":
+    main()

@@ -142,6 +142,21 @@ magnitude fixada por α e n) — não modela padrões de popularidade
 correlacionados por outros fatores (região, bloco ideológico); fora de
 escopo desta tarefa."""
 
+VERSOES_SEMENTES: tuple[str, ...] = ("v4", "v5")
+"""Versões de ``derivar_seeds``. ``"v4"`` reproduz todos os datasets até o v4;
+``"v5"`` inclui a célula (recompensa × ρ) na semente da janela."""
+
+RECOMPENSAS_V5: tuple[float, ...] = (0.5, 1.0, 1.5)
+RHOS_V5: tuple[float, ...] = (0.0, 0.5, 1.0)
+"""Níveis canônicos da v5. A POSIÇÃO de cada valor entra na semente: reordenar
+ou inserir no meio muda os dados gerados. Níveis novos só no fim."""
+
+DELTA_T_V5: float = 24.0
+"""Único Δt aceito com sementes v5 (docs/desenho_v5.md, §3)."""
+
+SEEDS_PRODUCAO_V5: list[int] = list(range(1, 11))
+"""Seeds de topo da rodada v5 (docs/desenho_v5.md, §3)."""
+
 _N_SECOES_DEFAULT: int = 5
 """Default de ``ParametrosPopulacionaisStub.n_secoes`` — extraído como
 constante de módulo (não só um literal no default do campo) porque também
@@ -288,6 +303,9 @@ class ParametrosPopulacionaisStub:
         Se ``superpor_trafego_fundo_positiva`` não for ``bool`` (ver
         `superpor_trafego_fundo_positiva` abaixo).
 
+    ``versao_sementes`` fora de ``VERSOES_SEMENTES`` também levanta
+    ``ValueError``.
+
     alpha_popularidade : float | None
         Concentração (α) da Dirichlet(α·1_n) usada para sortear
         ``ElectionModel.pesos_popularidade`` por janela/cenário — mecanismo
@@ -318,6 +336,12 @@ class ParametrosPopulacionaisStub:
         eixo do design fatorial (não é π/g/Δt/λ/ρ/β) — é uma opção de
         COMPOSIÇÃO do gerador que por acidente de precedente mora nesta
         dataclass.**
+    versao_sementes : str
+        Versão da derivação de sementes (``VERSOES_SEMENTES``), repassada a
+        ``derivar_seeds`` por ``gerar_par_de_classes_real``. Default ``"v4"``
+        reproduz os datasets existentes; a rodada v5 passa ``"v5"``
+        explicitamente. Mesma ressalva do campo acima: é uma opção de
+        composição do gerador, não um parâmetro populacional.
     """
 
     n_agentes: int = 500
@@ -330,6 +354,7 @@ class ParametrosPopulacionaisStub:
     eleitores_por_secao: int | None = None
     alpha_popularidade: float | None = None
     superpor_trafego_fundo_positiva: bool = False
+    versao_sementes: str = "v4"
 
     def __post_init__(self) -> None:
         if self.eleitores_por_secao is not None:
@@ -356,6 +381,7 @@ class ParametrosPopulacionaisStub:
                 "-- valores truthy não-bool (ex. a string \"False\", que é truthy em Python) seriam "
                 "aceitos silenciosamente sem esta checagem explícita."
             )
+        _validar_versao_sementes(self.versao_sementes)
 
 
 @dataclass
@@ -483,7 +509,55 @@ def run_id(params: dict, seed: int) -> str:
     return "_".join(partes) + f"_seed-{seed}"
 
 
-def derivar_seeds(seed: int, n_janelas: int, classe: str) -> list[tuple[np.random.SeedSequence, np.random.SeedSequence]]:
+def _validar_versao_sementes(versao_sementes: str) -> None:
+    if versao_sementes not in VERSOES_SEMENTES:
+        raise ValueError(f"versao_sementes deve ser um de {VERSOES_SEMENTES}, recebido {versao_sementes!r}.")
+
+
+def validar_delta_t_v5(delta_t: float) -> None:
+    """Recusa Δt diferente de ``DELTA_T_V5`` com sementes v5.
+
+    A semente v5 não inclui Δt. Com mais de um Δt, as mesmas janelas se
+    repetiriam entre células (as negativas de Δt = 0 e 24 são idênticas,
+    porque usam a mesma janela de fundo)."""
+    if not math.isclose(delta_t, DELTA_T_V5):
+        raise ValueError(
+            f"Sementes v5 só aceitam Δt = {DELTA_T_V5:g} h, recebido {delta_t!r}. A semente v5 não inclui Δt, "
+            "então outros valores repetiriam janelas entre células. Incluir Δt na semente exige uma mudança "
+            "explícita em derivar_seeds."
+        )
+
+
+def _posicao(valor: float, niveis: tuple[float, ...], nome: str) -> int:
+    for i, nivel in enumerate(niveis):
+        if math.isclose(valor, nivel, abs_tol=1e-9):
+            return i
+    raise ValueError(f"{nome}={valor!r} não está nos níveis canônicos da v5 {niveis}.")
+
+
+def indices_celula_v5(recompensa: float, rho: float) -> tuple[int, int]:
+    """Posições (a partir de 0) de ``recompensa`` em ``RECOMPENSAS_V5`` e de
+    ``rho`` em ``RHOS_V5``. Vêm das tuplas canônicas, não da grade em uso,
+    para que uma grade reduzida gere as mesmas janelas que a completa.
+
+    Raises
+    ------
+    ValueError
+        Se algum valor não estiver na tupla correspondente.
+    """
+    return _posicao(recompensa, RECOMPENSAS_V5, "recompensa"), _posicao(rho, RHOS_V5, "rho")
+
+
+def derivar_seeds(
+    seed: int,
+    n_janelas: int,
+    classe: str,
+    *,
+    versao_sementes: str = "v4",
+    idx_recompensa: int | None = None,
+    idx_rho: int | None = None,
+    delta_t: float | None = None,
+) -> list[tuple[np.random.SeedSequence, np.random.SeedSequence]]:
     """Hierarquia de três níveis de seeds: raiz por classe → uma por janela → (modelo, Fonte B).
 
     ``SeedSequence([seed, flag])`` como raiz, usando a lista ``[seed, flag]``
@@ -493,6 +567,15 @@ def derivar_seeds(seed: int, n_janelas: int, classe: str) -> list[tuple[np.rando
     (``.spawn``); cada uma gera, por sua vez, exatamente duas sub-seeds
     (``seed_modelo``, ``seed_fonte_b``) para aquela janela.
 
+    Com ``versao_sementes="v5"`` a raiz é ``SeedSequence([seed, flag,
+    idx_recompensa + 1, idx_rho + 1])``: cada célula (recompensa × ρ) tem
+    janelas próprias. π e a escala do fundo ficam fora de propósito, porque
+    as comparações entre π e entre escalas são pareadas.
+
+    **O ``+ 1`` é necessário.** ``SeedSequence`` completa entropia curta com
+    zeros, então ``[seed, flag, 0, 0]`` e ``[seed, flag]`` geram os mesmos
+    estados: sem ele, a primeira célula da v5 repetiria as janelas do v4.
+
     Parameters
     ----------
     seed : int
@@ -501,6 +584,14 @@ def derivar_seeds(seed: int, n_janelas: int, classe: str) -> list[tuple[np.rando
     n_janelas : int
     classe : str
         ``"positiva"`` (flag ``0``) ou ``"negativa"`` (flag ``1``).
+    versao_sementes : str
+        ``"v4"`` (default, reproduz os datasets existentes) ou ``"v5"``.
+    idx_recompensa, idx_rho : int | None
+        Posições da célula (``indices_celula_v5``). Obrigatórias em
+        ``"v5"``, proibidas em ``"v4"``.
+    delta_t : float | None
+        Obrigatório em ``"v5"``, proibido em ``"v4"``. Só é conferido
+        (``validar_delta_t_v5``); não entra na semente.
 
     Returns
     -------
@@ -513,12 +604,27 @@ def derivar_seeds(seed: int, n_janelas: int, classe: str) -> list[tuple[np.rando
     ------
     ValueError
         Se ``classe`` não for ``"positiva"`` nem ``"negativa"`` — evita que
-        um erro de digitação caia silenciosamente no ramo "negativa".
+        um erro de digitação caia silenciosamente no ramo "negativa". Também
+        para versão desconhecida, argumentos da célula ausentes em ``"v5"``
+        ou presentes em ``"v4"``, índice negativo, e Δt ≠ 24 em ``"v5"``.
     """
     if classe not in _CLASSES_VALIDAS:
         raise ValueError(f"classe deve ser um de {_CLASSES_VALIDAS}, recebido {classe!r}.")
 
+    _validar_versao_sementes(versao_sementes)
+
     flag = 0 if classe == "positiva" else 1
-    raiz = np.random.SeedSequence([seed, flag])
+    celula = (idx_recompensa, idx_rho, delta_t)
+    if versao_sementes == "v4":
+        if any(valor is not None for valor in celula):
+            raise ValueError("idx_recompensa, idx_rho e delta_t só valem com versao_sementes='v5'.")
+        raiz = np.random.SeedSequence([seed, flag])
+    else:
+        if any(valor is None for valor in celula):
+            raise ValueError("versao_sementes='v5' exige idx_recompensa, idx_rho e delta_t.")
+        if idx_recompensa < 0 or idx_rho < 0:
+            raise ValueError(f"índices da célula devem ser >= 0, recebidos {(idx_recompensa, idx_rho)}.")
+        validar_delta_t_v5(delta_t)
+        raiz = np.random.SeedSequence([seed, flag, idx_recompensa + 1, idx_rho + 1])
 
     return [tuple(sub_seed.spawn(2)) for sub_seed in raiz.spawn(n_janelas)]
