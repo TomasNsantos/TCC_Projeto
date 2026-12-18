@@ -2733,3 +2733,21 @@ Desenho: `docs/desenho_v5.md` (§2 e §3).
 - **Escala do fundo de B:** `escalar_stub(escala, escala_fundo_b)`. O oráculo esparso é A em ×1 e B em ×0,1.
 - **`scripts/gerar_dataset_v5.py`:** `--modo-fonte-b` obrigatório e `--escala-fundo-b` opcional. Cada cenário tem a sua pasta (`piloto_v5_{modo}_A{escala}_B{escala_b}`), porque o nome dos `.h5` não distingue modo nem escala.
 - **Limitação a declarar:** na leitura única, toda positiva tem ao menos um evento em B, então `fonte_b_vazia` só ocorre em negativas. Vem de o fundo não incluir leituras legítimas ligadas à eleição, e pesa mais no oráculo esparso, onde P(fundo vazio) = e^(−2,4) ≈ 9%.
+
+## Avaliação confirmatória — v5, Tarefa 5 (18/12/2026)
+Desenho: `docs/desenho_v5.md` (§4, §5 e ajustes 1, 2, 3 e 5). `scripts/avaliar_v5.py` (execução, uma por cenário) e `src/pipeline/avaliacao_v5.py` (funções puras). Não rodar em dados de piloto nem de produção antes do commit do registro; o script recusa pastas de piloto.
+
+**Decisões a declarar no registro**
+- **δ** é calculado com a AP ponderada da melhor isolada **na validação**. No modo `teto`, δ = min(0,10·AP_best; 0,25·(1 − AP_best)), e o segundo termo passa a valer a partir de AP_best ≈ 0,714 (onde 0,10·AP = 0,25·(1 − AP)). Exemplo: AP_best = 0,90 dá δ = 0,025, não 0,09. O 0,909 citado no desenho é outro ponto: acima dele, os 10% sozinhos passariam da margem até 1, e "superior" seria impossível sem o teto.
+- **A melhor isolada é escolhida por nível de π**, entre C1, C2 e C3, na validação. `C3_antiga` nunca entra.
+- **IC:** bootstrap percentil pareado, com semente fixa (`SEMENTE_BOOTSTRAP = 20261218`), B = 2.000, estratificado por classe (positiva × negativa) × semente × recompensa × ρ. As mesmas janelas são reamostradas nos 4 níveis de π.
+- **Categorias:** testadas na ordem superior, inferior, equivalente, inconclusivo. São disjuntas só se L ≤ Δ ≤ U, o que o IC percentil não garante; o caso aparece em `delta_fora_do_ic`.
+- **Limiar de FPR:** por nível de π, nas negativas da validação; detecção é escore > limiar. FPR = 0,1% é só descritiva.
+- **Portão de duplicatas por π:** a mesma janela pode ter o mesmo vetor em dois níveis de π, quando a máscara deixa a Fonte A vazia nos dois (no v4, 808 de 7.500 linhas de teste de uma célula, e 0 dentro de cada π). Esse caso só é reportado. Abortam: vetor repetido no mesmo π ou em janelas distintas do teste, vetor do teste presente no treino e janela repetida.
+- **Modelos por semente:** treino, parada e teste na própria semente, com a isolada escolhida pelo modelo principal. Só dispersão descritiva.
+
+**Limitações a declarar**
+- A validação serve à parada antecipada, à escolha da isolada, a δ e aos limiares.
+- O IC é condicional ao modelo treinado: não inclui a variação do treino.
+- Os 4 níveis de π usam as mesmas janelas e não são independentes.
+- No modo `teto`, AP_best = 1 dá δ = 0, e aí "equivalente" fica impossível: modelos idênticos (Δ = L = U = 0) dão "inconclusivo".
