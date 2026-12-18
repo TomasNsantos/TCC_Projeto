@@ -57,6 +57,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import time
 from pathlib import Path
 
@@ -73,6 +74,10 @@ from src.pipeline.features_agregadas import (
 )
 
 _PADRAO_SUFIXO_VERSAO = re.compile(r"dataset_producao_(.+)$")
+
+NOME_METADATA_DATASET = "METADATA_dataset.json"
+"""Cópia do METADATA.json do dataset: sem ela, a pasta de features não registra
+o cenário (modo da Fonte B e escalas do fundo)."""
 
 
 def _diretorio_saida_para(diretorio_entrada: Path) -> Path:
@@ -263,6 +268,11 @@ def main(
     if any(c.startswith(PREFIXO_FONTE_C_ANTIGA) for c in features.columns):
         referencia = {"p_ref": P_REF, "sigma": {"boa": sigma_boa, "ruim": sigma_ruim}, "kappa": kappas}
         (diretorio_saida / "parametros_referencia.json").write_text(json.dumps(referencia, indent=2), encoding="utf-8")
+    metadata_dataset = diretorio_entrada / "METADATA.json"
+    if metadata_dataset.exists():
+        shutil.copyfile(metadata_dataset, diretorio_saida / NOME_METADATA_DATASET)
+    else:  # não deixar a cópia de uma extração anterior
+        (diretorio_saida / NOME_METADATA_DATASET).unlink(missing_ok=True)
     print(f"  salvo em {time.perf_counter() - t0:.1f}s -- {caminho_features.name} ({caminho_features.stat().st_size / 1e6:.1f}MB), {caminho_metadados.name} ({caminho_metadados.stat().st_size / 1e6:.1f}MB)")
     print()
 
