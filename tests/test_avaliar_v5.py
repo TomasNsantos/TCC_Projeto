@@ -20,7 +20,8 @@ from src.pipeline.config import expandir_grade
 from src.pipeline.geracao import gerar_par_de_classes_real
 
 _PIS = (0.0, 0.5, 0.75, 0.9, 0.95)
-_CENARIO = {"modo": "teste", "versao_sementes": "v5", "modo_fonte_b": "leitura_unica", "escala": 1, "escala_fundo_b": 1}
+_CENARIO = {"modo": "producao", "status": "concluido", "versao_sementes": "v5", "modo_fonte_b": "leitura_unica",
+            "escala": 1, "escala_fundo_b": 1}
 _PARAMETROS = {"referencia_fonte_c": "boa", "modo_delta": "teto", "nivel_ic": 0.9875, "n_bootstrap": 2000,
                "semente_bootstrap": script.SEMENTE_BOOTSTRAP}
 _SIGMAS = {"boa": 0.035, "ruim": 0.07}
@@ -110,6 +111,7 @@ def test_papel_confirmatorio_so_com_todos_os_padroes() -> None:
     assert motivos() == []
     assert motivos({"escala": 100, "escala_fundo_b": 100.0}) == []
     for desvio in (
+        {"cenario": {"modo": "teste"}}, {"cenario": {"status": "em_andamento"}}, {"cenario": {"status": None}},
         {"cenario": {"modo_fonte_b": "por_desembolso"}}, {"cenario": {"versao_sementes": "v4"}},
         {"cenario": {"escala_fundo_b": 0.1}}, {"parametros": {"referencia_fonte_c": "ruim"}},
         {"parametros": {"modo_delta": "relativo"}}, {"parametros": {"nivel_ic": 0.95}},

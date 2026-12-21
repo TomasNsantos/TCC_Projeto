@@ -170,13 +170,15 @@ def montar_metadata(escala: int, grade: GradeFatorial, modo: str, n_janelas_por_
     }
 
 
-def verificar_compatibilidade_retomada(caminho_metadata: Path, metadata_nova: dict) -> dict | None:
+def verificar_compatibilidade_retomada(
+    caminho_metadata: Path, metadata_nova: dict, campos: tuple[str, ...] = _CAMPOS_METADATA_COMPARAVEIS
+) -> dict | None:
     """Devolve o METADATA existente (ou ``None`` se não houver) depois de
-    recusar a retomada se qualquer campo comparável divergir."""
+    recusar a retomada se qualquer um dos ``campos`` divergir."""
     if not caminho_metadata.exists():
         return None
     existente = json.loads(caminho_metadata.read_text(encoding="utf-8"))
-    divergentes = [c for c in _CAMPOS_METADATA_COMPARAVEIS if existente.get(c) != metadata_nova.get(c)]
+    divergentes = [c for c in campos if existente.get(c) != metadata_nova.get(c)]
     if divergentes:
         raise SystemExit(
             f"--retomar recusado: {caminho_metadata} diverge desta execução nos campos {divergentes} "

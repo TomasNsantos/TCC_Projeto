@@ -103,6 +103,8 @@ def motivos_descritivo(
 ) -> list[str]:
     """Por que a execução não é a confirmatória (§5); lista vazia se for."""
     checagens = [
+        (cenario["modo"] == "producao", "dataset não é de produção"),
+        (cenario.get("status") == "concluido", "geração do dataset não concluída"),
         (cenario["modo_fonte_b"] == "leitura_unica", "modo da Fonte B não é leitura_unica"),
         (cenario["versao_sementes"] == "v5", "sementes não são as da v5"),
         (cenario["escala"] in ESCALAS_V5 and cenario["escala"] == cenario["escala_fundo_b"],
