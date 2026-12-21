@@ -2713,7 +2713,7 @@ Desenho: `docs/desenho_v5.md` (§3). No v4, a semente da janela é `SeedSequence
 - **Índices:** vêm de `RECOMPENSAS_V5`/`RHOS_V5` (`config.py`), não da grade em uso. Reordenar essas tuplas muda os dados; níveis novos só no fim.
 - **Fora da semente, de propósito:** π e a escala do fundo (comparações pareadas). Δt também fica fora, por isso a v5 recusa Δt ≠ 24. Incluí-lo exige mudança explícita em `derivar_seeds`.
 - **`run_id` não inclui a versão de sementes:** nunca usar a pasta nem o manifesto de um dataset v4 para a v5.
-- `scripts/gerar_dataset_v5.py` exige `--versao-sementes` e o grava no METADATA.json. Só tem `--dry-run` e `--piloto`: a geração completa depende da Fonte C nova, da leitura única e do registro.
+- `scripts/gerar_dataset_v5.py` exige `--versao-sementes` e o grava no METADATA.json. A geração completa (`--producao`) está na seção da Tarefa 7.
 
 ## Fonte C sem o candidato-alvo — v5, Tarefa 2 (17/12/2026)
 Desenho: `docs/desenho_v5.md` (§1 e ajustes 4, 6, 7, 8). A Fonte C do v4 é a fração de votos do alvo, o que supõe saber quem ele é.
@@ -2751,3 +2751,23 @@ Desenho: `docs/desenho_v5.md` (§4, §5 e ajustes 1, 2, 3 e 5). `scripts/avaliar
 - O IC é condicional ao modelo treinado: não inclui a variação do treino.
 - Os 4 níveis de π usam as mesmas janelas e não são independentes.
 - No modo `teto`, AP_best = 1 dá δ = 0, e aí "equivalente" fica impossível: modelos idênticos (Δ = L = U = 0) dão "inconclusivo".
+
+## Modo de produção — v5, Tarefa 7 (21/12/2026)
+`scripts/gerar_dataset_v5.py --producao` gera as 450 células de um cenário. Nenhum dado de produção foi gerado nesta tarefa.
+- **Comando:** `python -m scripts.gerar_dataset_v5 --versao-sementes v5 --producao` mais as opções do cenário:
+
+| Cenário | Opções | Disco estimado |
+|---|---|---|
+| Principal ×1 | `--modo-fonte-b leitura_unica --escala 1` | 7 GB |
+| Principal ×10 | `--modo-fonte-b leitura_unica --escala 10` | 15 GB |
+| Principal ×100 | `--modo-fonte-b leitura_unica --escala 100` | 94 GB |
+| Braço comparativo | `--modo-fonte-b por_desembolso --escala 1` | 7 GB |
+| Oráculo esparso | `--modo-fonte-b leitura_unica --escala 1 --escala-fundo-b 0.1` | 7 GB |
+
+- **Recusas:** `docs/registro_v5.md` fora do HEAD ou com mudanças locais; repositório com mudanças não commitadas (inclui arquivo não rastreado) ou commit não identificado; cenário fora da tabela; sementes v4; pasta já usada, salvo `--retomar`.
+- **Lotes por seed:** `orquestrar_paralelo` só escreve no manifesto no fim de cada chamada. Com 10 lotes de 45 células, uma queda perde no máximo um lote.
+- **`--retomar`** exige o mesmo cenário e o mesmo commit. Não commitar nada até a geração do cenário terminar: qualquer commit, mesmo só de documentação, impede a retomada.
+- **`--n-jobs`:** padrão 4, o valor da geração real do v4 (o script do v4 não tem padrão).
+- **Pasta:** `output/dataset_producao_v5_{modo}_A{escala}_B{escala_b}/`, com `manifesto.db` e `mlflow.db` dentro. As features vão para `output/features_agregadas_v5_...`.
+- **METADATA:** `modo = "producao"`; `status` só vira `"concluido"` com as 450 células geradas e nenhuma janela com falha. `avaliar_v5.py` exige os dois valores para o papel confirmatório; sem eles a execução sai como descritiva. Piloto continua recusado.
+- **Extrair as features só depois do `"concluido"`**, porque o METADATA é copiado nessa hora.
